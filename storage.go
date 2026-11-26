@@ -859,9 +859,44 @@ func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, err
 	}
 	uniqueUUIDs := make(map[string]struct{})
 	uniqueSysinstalls := make(map[string]CensusRecord)
+	weeklyMap := make(map[string]*WeeklyTrendItem)
+	firstSeen := make(map[string]time.Time)
+	remasterByUUID := make(map[string]CensusRecord)
+	downstreamInstalls := make(map[string]int)
+	sysinstallByParent := make(map[string]CensusRecord)
 	var lastRecords []CensusRecord
 	var lastSysinstalls []CensusRecord
 	var lastRemasters []CensusRecord
+
+	parseTS := func(ts string) (time.Time, bool) {
+		ts = strings.TrimSpace(ts)
+		if ts == "" {
+			return time.Time{}, false
+		}
+		for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04:05", "2006-01-02"} {
+			if t, err := time.Parse(layout, ts); err == nil {
+				return t.UTC(), true
+			}
+		}
+		return time.Time{}, false
+	}
+
+	weekBounds := func(t time.Time) (string, string) {
+		offset := (int(t.Weekday()) + 6) % 7 // Monday = 0
+		mon := time.Date(t.Year(), t.Month(), t.Day()-offset, 0, 0, 0, 0, time.UTC)
+		sun := mon.AddDate(0, 0, 6)
+		return mon.Format("2006-01-02"), sun.Format("2006-01-02")
+	}
+
+	ensureWeek := func(t time.Time) *WeeklyTrendItem {
+		ws, we := weekBounds(t)
+		w, ok := weeklyMap[ws]
+		if !ok {
+			w = &WeeklyTrendItem{WeekStart: ws, WeekEnd: we}
+			weeklyMap[ws] = w
+		}
+		return w
+	}
 
 	// Pass 1: Build direct machines & parent lineage
 	_ = forEachLogLine(dataPath, func(line []byte) {
@@ -911,10 +946,33 @@ func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, err
 		}
 		summary.TotalEvents++
 		uuid := strings.TrimSpace(rec.UUID)
+		parentID := strings.TrimSpace(rec.ParentID)
 		if uuid != "" {
 			uniqueUUIDs[uuid] = struct{}{}
 			if rec.Action == "sysinstall" {
 				uniqueSysinstalls[uuid] = rec
+			} else if rec.Action == "remaster" {
+				remasterByUUID[uuid] = rec
+			}
+		}
+		if rec.Action == "sysinstall" && parentID != "" && parentID != uuid {
+			downstreamInstalls[parentID]++
+			if _, ok := sysinstallByParent[parentID]; !ok {
+				sysinstallByParent[parentID] = rec
+			}
+		}
+		if ts, ok := parseTS(rec.Timestamp); ok {
+			w := ensureWeek(ts)
+			w.Events++
+			if rec.Action == "remaster" {
+				w.Remasters++
+			} else if rec.Action == "sysinstall" {
+				w.Sysinstalls++
+			}
+			if uuid != "" {
+				if prev, exists := firstSeen[uuid]; !exists || ts.Before(prev) {
+					firstSeen[uuid] = ts
+				}
 			}
 		}
 		if rec.Action != "" {
@@ -1139,6 +1197,74 @@ func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, err
 		topList = topList[:10]
 	}
 	summary.TopInstallations = topList
+
+	// Weekly growth (chronological)
+	for _, ts := range firstSeen {
+		w := ensureWeek(ts)
+		w.NewMachines++
+	}
+	if len(weeklyMap) > 0 {
+		weeklyList := make([]WeeklyTrendItem, 0, len(weeklyMap))
+		for _, w := range weeklyMap {
+			weeklyList = append(weeklyList, *w)
+		}
+		sort.Slice(weeklyList, func(i, j int) bool {
+			return weeklyList[i].WeekStart < weeklyList[j].WeekStart
+		})
+		summary.WeeklyGrowth = weeklyList
+	}
+
+	// Top remasters by downstream sysinstalls (parent_id)
+	if len(downstreamInstalls) > 0 {
+		remList := make([]TopRemasterItem, 0, len(downstreamInstalls))
+		for pid, count := range downstreamInstalls {
+			ref, ok := remasterByUUID[pid]
+			if !ok {
+				ref = sysinstallByParent[pid]
+			}
+			country := strings.TrimSpace(ref.Country)
+			if country == "" {
+				country = "XX"
+			}
+			distro := strings.TrimSpace(ref.Distro.ID)
+			if distro == "" {
+				distro = "unknown"
+			}
+			desktop := strings.TrimSpace(ref.System.Desktop)
+			if desktop == "" {
+				desktop = "headless/cli"
+			}
+			directAuthor, derivedAuthor := resolveAuthor(ref, directMachines, parentMap, activeArtisansMap)
+			authorID := directAuthor
+			if authorID == "" {
+				authorID = derivedAuthor
+			}
+			authorNick := ""
+			authorURL := ""
+			if authorID != "" {
+				authorNick, _, authorURL = gClient.Resolve(authorID)
+			}
+			remList = append(remList, TopRemasterItem{
+				ParentID:       pid,
+				Country:        country,
+				Distro:         distro,
+				Desktop:        desktop,
+				AuthorNickname: authorNick,
+				AuthorURL:      authorURL,
+				Installs:       count,
+			})
+		}
+		sort.Slice(remList, func(i, j int) bool {
+			if remList[i].Installs != remList[j].Installs {
+				return remList[i].Installs > remList[j].Installs
+			}
+			return remList[i].ParentID < remList[j].ParentID
+		})
+		if len(remList) > 10 {
+			remList = remList[:10]
+		}
+		summary.TopRemasters = remList
+	}
 
 	repoStatsPath := filepath.Join(filepath.Dir(dataPath), "repo-clients.json")
 	if fi, err := os.Stat(dataPath); err == nil && fi.IsDir() {

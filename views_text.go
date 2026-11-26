@@ -80,6 +80,12 @@ func renderTextSummary(s CensusSummary) string {
 	writeMarkdownTable(&buf, "Version", "Version", s.ByVersion, s.TotalEvents)
 
 	writeMarkdownTopInstallations(&buf, s.TopInstallations)
+	if len(s.WeeklyGrowth) > 0 {
+		writeMarkdownWeeklyGrowth(&buf, s.WeeklyGrowth)
+	}
+	if len(s.TopRemasters) > 0 {
+		writeMarkdownTopRemasters(&buf, s.TopRemasters)
+	}
 
 	if s.RepoClients != nil && s.RepoClients.UniqueIPs > 0 {
 		totalOps := s.ByAction["remaster"] + s.ByAction["sysinstall"]
@@ -90,16 +96,50 @@ func renderTextSummary(s CensusSummary) string {
 }
 
 func writeMarkdownRepoClients(buf *bytes.Buffer, r RepoAnalysisSummary, censusMachines, completedOps int) {
-	fmt.Fprintf(buf, "### Unique IP last 15 days\n\n")
+	fmt.Fprintf(buf, "### Unique IPs since 22 October 2026\n\n")
 	if r.GeneratedAt != "" {
 		fmt.Fprintf(buf, "- Updated:                 %s\n", r.GeneratedAt)
 	}
-	fmt.Fprintf(buf, "- Unique IPs (15 days):    %d\n", r.UniqueIPs)
+	fmt.Fprintf(buf, "- Unique IPs:              %d\n", r.UniqueIPs)
 	fmt.Fprintf(buf, "- Census Active Machines:  %d\n", censusMachines)
 	fmt.Fprintf(buf, "- Completed Operations:    %d\n\n", completedOps)
 
 	writeMarkdownTable(buf, "Package Managers", "Family", r.ByFamily, r.UniqueIPs)
 	writeMarkdownTable(buf, "Repo Clients by Country", "Country", r.ByCountry, r.UniqueIPs)
+}
+
+func writeMarkdownWeeklyGrowth(buf *bytes.Buffer, list []WeeklyTrendItem) {
+	fmt.Fprintf(buf, "### Weekly Growth\n\n")
+	fmt.Fprintf(buf, "| Week                    | Events | Remasters | Sysinstalls | New Machines |\n")
+	fmt.Fprintf(buf, "|-------------------------|-------:|----------:|------------:|-------------:|\n")
+	for _, w := range list {
+		fmt.Fprintf(buf, "| %-23s | %6d | %9d | %11d | %12d |\n",
+			w.WeekStart+" .. "+w.WeekEnd, w.Events, w.Remasters, w.Sysinstalls, w.NewMachines)
+	}
+	buf.WriteString("\n")
+}
+
+func writeMarkdownTopRemasters(buf *bytes.Buffer, list []TopRemasterItem) {
+	fmt.Fprintf(buf, "### Top Remasters by Downstream Installs\n\n")
+	fmt.Fprintf(buf, "| Source ID | Country | Distro | Desktop | Installs |\n")
+	fmt.Fprintf(buf, "|-----------|---------|--------|---------|---------:|\n")
+	for _, tr := range list {
+		shortID := tr.ParentID
+		if len(shortID) > 8 {
+			shortID = shortID[:8]
+		}
+		distro := tr.Distro
+		if tr.AuthorNickname != "" {
+			nick := tr.AuthorNickname
+			if !strings.HasPrefix(nick, "@") {
+				nick = "@" + nick
+			}
+			distro = fmt.Sprintf("%s (%s)", tr.Distro, nick)
+		}
+		fmt.Fprintf(buf, "| %-9s | %-7s | %-6s | %-7s | %8d |\n",
+			shortID, tr.Country, distro, tr.Desktop, tr.Installs)
+	}
+	buf.WriteString("\n")
 }
 
 func writeMarkdownTopInstallations(buf *bytes.Buffer, list []TopInstallation) {

@@ -605,3 +605,56 @@ func TestTokenGenerationAndStorage(t *testing.T) {
 		t.Fatalf("expected error after delete, got nil")
 	}
 }
+
+func TestWeeklyGrowthAndTopRemasters(t *testing.T) {
+	tmpDir := t.TempDir()
+	dataFile := filepath.Join(tmpDir, "census.jsonl")
+	lines := strings.Join([]string{
+		`{"timestamp":"2026-10-22T10:00:00Z","country":"JP","uuid":"rem-uuid-1111","action":"remaster","distro":{"id":"ubuntu"},"system":{"desktop":"xfce"}}`,
+		`{"timestamp":"2026-10-23T10:00:00Z","country":"JP","uuid":"rem-uuid-1111","action":"remaster","distro":{"id":"ubuntu"},"system":{"desktop":"xfce"}}`,
+		`{"timestamp":"2026-11-24T10:00:00Z","country":"JP","uuid":"inst-uuid-2222","parent_id":"rem-uuid-1111","action":"sysinstall","distro":{"id":"ubuntu"},"system":{"desktop":"xfce"}}`,
+		`{"timestamp":"2026-11-25T10:00:00Z","country":"JP","uuid":"inst-uuid-3333","parent_id":"rem-uuid-1111","action":"sysinstall","distro":{"id":"ubuntu"},"system":{"desktop":"xfce"}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(dataFile, []byte(lines), 0644); err != nil {
+		t.Fatalf("write census.jsonl: %v", err)
+	}
+
+	sum, err := loadCensusSummary(dataFile)
+	if err != nil {
+		t.Fatalf("loadCensusSummary failed: %v", err)
+	}
+
+	if len(sum.WeeklyGrowth) != 2 {
+		t.Fatalf("expected 2 weekly buckets, got %d", len(sum.WeeklyGrowth))
+	}
+	w1 := sum.WeeklyGrowth[0]
+	if w1.WeekStart != "2026-10-19" || w1.Events != 2 || w1.Remasters != 2 || w1.NewMachines != 1 {
+		t.Errorf("unexpected W1 bucket: %+v", w1)
+	}
+	w2 := sum.WeeklyGrowth[1]
+	if w2.WeekStart != "2026-11-23" || w2.Events != 2 || w2.Sysinstalls != 2 || w2.NewMachines != 2 {
+		t.Errorf("unexpected W2 bucket: %+v", w2)
+	}
+
+	if len(sum.TopRemasters) != 1 {
+		t.Fatalf("expected 1 top remaster, got %d", len(sum.TopRemasters))
+	}
+	tr := sum.TopRemasters[0]
+	if tr.ParentID != "rem-uuid-1111" || tr.Installs != 2 || tr.Country != "JP" || tr.Distro != "ubuntu" {
+		t.Errorf("unexpected top remaster: %+v", tr)
+	}
+
+	htmlOut := renderHTMLSummary(sum)
+	for _, want := range []string{`id="weekly-growth"`, `id="top-remasters"`, "2026-10-19 .. 2026-10-25", "rem-uuid"} {
+		if !strings.Contains(htmlOut, want) {
+			t.Errorf("expected HTML output to contain %q", want)
+		}
+	}
+
+	txtOut := renderTextSummary(sum)
+	for _, want := range []string{"### Weekly Growth", "### Top Remasters by Downstream Installs", "2026-10-19 .. 2026-10-25", "rem-uuid"} {
+		if !strings.Contains(txtOut, want) {
+			t.Errorf("expected text output to contain %q", want)
+		}
+	}
+}

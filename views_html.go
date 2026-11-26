@@ -454,6 +454,24 @@ type HTMLTopInstallationItem struct {
 	SumSysinstall  int
 }
 
+type HTMLWeeklyTrendItem struct {
+	WeekRange   string
+	Events      int
+	Remasters   int
+	Sysinstalls int
+	NewMachines int
+}
+
+type HTMLTopRemasterItem struct {
+	ShortID        string
+	Country        string
+	Distro         string
+	AuthorNickname string
+	AuthorURL      template.URL
+	Desktop        string
+	Installs       int
+}
+
 type HTMLRepoClientsView struct {
 	GeneratedAt    string
 	UniqueIPs      int
@@ -474,6 +492,8 @@ type HTMLSummaryView struct {
 	Authors           []HTMLAuthorSummaryItem
 	Artisans          []HTMLAuthorSummaryItem // Compatibility
 	TopInstallations  []HTMLTopInstallationItem
+	WeeklyGrowth      []HTMLWeeklyTrendItem
+	TopRemasters      []HTMLTopRemasterItem
 	RecentEvents      []HTMLRecentEventItem
 	RecentSysinstalls []HTMLRecentEventItem
 	RecentRemasters   []HTMLRecentEventItem
@@ -683,6 +703,44 @@ func renderHTMLSummary(s CensusSummary) string {
 		}
 	}
 
+	weeklyItems := make([]HTMLWeeklyTrendItem, 0, len(s.WeeklyGrowth))
+	for _, w := range s.WeeklyGrowth {
+		weeklyItems = append(weeklyItems, HTMLWeeklyTrendItem{
+			WeekRange:   w.WeekStart + " .. " + w.WeekEnd,
+			Events:      w.Events,
+			Remasters:   w.Remasters,
+			Sysinstalls: w.Sysinstalls,
+			NewMachines: w.NewMachines,
+		})
+	}
+
+	topRemasterItems := make([]HTMLTopRemasterItem, 0, len(s.TopRemasters))
+	for _, tr := range s.TopRemasters {
+		shortID := tr.ParentID
+		if len(shortID) > 8 {
+			shortID = shortID[:8]
+		}
+		authorNick := tr.AuthorNickname
+		authorURL := tr.AuthorURL
+		if authorNick != "" {
+			if !strings.HasPrefix(authorNick, "@") {
+				authorNick = "@" + authorNick
+			}
+			if !isSafeURL(authorURL) {
+				authorURL = "/api/community"
+			}
+		}
+		topRemasterItems = append(topRemasterItems, HTMLTopRemasterItem{
+			ShortID:        shortID,
+			Country:        tr.Country,
+			Distro:         tr.Distro,
+			AuthorNickname: authorNick,
+			AuthorURL:      template.URL(authorURL),
+			Desktop:        tr.Desktop,
+			Installs:       tr.Installs,
+		})
+	}
+
 	data := HTMLSummaryView{
 		CSS:               template.CSS(embeddedCSS),
 		TotalEvents:       s.TotalEvents,
@@ -695,6 +753,8 @@ func renderHTMLSummary(s CensusSummary) string {
 		Authors:           authorItems,
 		Artisans:          authorItems,
 		TopInstallations:  topItems,
+		WeeklyGrowth:      weeklyItems,
+		TopRemasters:      topRemasterItems,
 		RecentEvents:      recentItems,
 		RecentSysinstalls: recentSysinstalls,
 		RecentRemasters:   recentRemasters,

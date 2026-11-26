@@ -148,6 +148,25 @@ type TopInstallation struct {
 	ArtisanURL      string `json:"artisan_url,omitempty"`
 }
 
+type WeeklyTrendItem struct {
+	WeekStart   string `json:"week_start"`
+	WeekEnd     string `json:"week_end"`
+	Events      int    `json:"events"`
+	Remasters   int    `json:"remasters"`
+	Sysinstalls int    `json:"sysinstalls"`
+	NewMachines int    `json:"new_machines"`
+}
+
+type TopRemasterItem struct {
+	ParentID       string `json:"parent_id"`
+	Country        string `json:"country"`
+	Distro         string `json:"distro"`
+	Desktop        string `json:"desktop"`
+	AuthorNickname string `json:"author_nickname,omitempty"`
+	AuthorURL      string `json:"author_url,omitempty"`
+	Installs       int    `json:"installs"`
+}
+
 type RepoClientStats struct {
 	Hits       int
 	Families   map[string]bool
@@ -179,6 +198,8 @@ type CensusSummary struct {
 	RecentSysinstalls []RecentEvent        `json:"recent_sysinstalls"`
 	RecentRemasters   []RecentEvent        `json:"recent_remasters"`
 	TopInstallations  []TopInstallation    `json:"top_installations"`
+	WeeklyGrowth      []WeeklyTrendItem    `json:"weekly_growth,omitempty"`
+	TopRemasters      []TopRemasterItem    `json:"top_remasters,omitempty"`
 	Authors           []AuthorProfile      `json:"authors,omitempty"`
 	Artisans          []AuthorProfile      `json:"artisans,omitempty"` // Compatibility alias
 	RepoClients       *RepoAnalysisSummary `json:"repo_clients,omitempty"`

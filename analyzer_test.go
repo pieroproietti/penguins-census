@@ -132,8 +132,8 @@ func TestAnalyzeAccessLogs(t *testing.T) {
 		`id="unique-ips"`,
 		`id="repo-clients"`,
 		`href="#unique-ips"`,
-		"Unique IP last 15 days",
-		"Unique IPs (15 days)",
+		"Unique IPs since 22 October 2026",
+		`<div class="card-label">Unique IPs</div>`,
 		"Package Managers",
 		"Repo Clients by Country",
 		"Debian/APT",
@@ -143,7 +143,7 @@ func TestAnalyzeAccessLogs(t *testing.T) {
 		}
 	}
 
-	// Verify order: Recent Sysinstalls and Recent Remasters are at the top, followed by Top Sysinstalls and Unique IP last 15 days
+	// Verify order: Recent Sysinstalls and Recent Remasters are at the top, followed by Top Sysinstalls and Unique IPs since 22 October 2026
 	topIdx := strings.Index(htmlRep, `id="top-sysinstalls"`)
 	recentSysIdx := strings.Index(htmlRep, `id="recent-sysinstalls"`)
 	recentRemIdx := strings.Index(htmlRep, `id="recent-remasters"`)
@@ -158,8 +158,8 @@ func TestAnalyzeAccessLogs(t *testing.T) {
 	// Verify Text summary includes the appended repo-clients section at the end
 	txtRep := renderTextSummary(sumLoaded)
 	for _, expected := range []string{
-		"### Unique IP last 15 days",
-		"- Unique IPs (15 days):    4",
+		"### Unique IPs since 22 October 2026",
+		"- Unique IPs:              4",
 		"Package Managers",
 		"Repo Clients by Country",
 		"Debian/APT",
@@ -171,8 +171,8 @@ func TestAnalyzeAccessLogs(t *testing.T) {
 	txtTopIdx := strings.Index(txtRep, "### Top 10 Sysinstalls")
 	txtRecentSysIdx := strings.Index(txtRep, "### Recent Sysinstalls")
 	txtRecentRemIdx := strings.Index(txtRep, "### Recent Remasters")
-	txtUniqueIPIdx := strings.Index(txtRep, "### Unique IP last 15 days")
+	txtUniqueIPIdx := strings.Index(txtRep, "### Unique IPs since 22 October 2026")
 	if !(txtRecentSysIdx < txtRecentRemIdx && txtRecentRemIdx < txtTopIdx && txtUniqueIPIdx > txtTopIdx) {
-		t.Errorf("expected text order: Recent Sysinstalls < Recent Remasters < Top Sysinstalls < Unique IP last 15 days, got %d, %d, %d, %d", txtRecentSysIdx, txtRecentRemIdx, txtTopIdx, txtUniqueIPIdx)
+		t.Errorf("expected text order: Recent Sysinstalls < Recent Remasters < Top Sysinstalls < Unique IPs since 22 October 2026, got %d, %d, %d, %d", txtRecentSysIdx, txtRecentRemIdx, txtTopIdx, txtUniqueIPIdx)
 	}
 }

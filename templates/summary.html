@@ -183,6 +183,67 @@
     </table>
   </section>
 
+  {{if .WeeklyGrowth}}
+  <section class="panel" id="weekly-growth">
+    <h2><a href="#weekly-growth" class="anchor-link">Weekly Growth</a></h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Week</th>
+          <th class="num">Events</th>
+          <th class="num">Remasters</th>
+          <th class="num">Sysinstalls</th>
+          <th class="num">New Machines</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .WeeklyGrowth}}
+        <tr>
+          <td>{{.WeekRange}}</td>
+          <td class="num">{{.Events}}</td>
+          <td class="num">{{.Remasters}}</td>
+          <td class="num">{{.Sysinstalls}}</td>
+          <td class="num">{{.NewMachines}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </section>
+  {{end}}
+
+  {{if .TopRemasters}}
+  <section class="panel" id="top-remasters">
+    <h2><a href="#top-remasters" class="anchor-link">Top Remasters by Downstream Installs</a></h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Source ID</th>
+          <th>Country</th>
+          <th>Distro</th>
+          <th>Desktop</th>
+          <th class="num">Installs</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .TopRemasters}}
+        <tr>
+          <td><code>{{.ShortID}}</code></td>
+          <td>{{.Country}}</td>
+          <td>
+            {{.Distro}}
+            {{if .AuthorNickname}}
+            <a href="{{.AuthorURL}}" class="author-badge" target="_blank" rel="noopener noreferrer" title="Respin Author">{{.AuthorNickname}}</a>
+            {{end}}
+          </td>
+          <td>{{.Desktop}}</td>
+          <td class="num">{{.Installs}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </section>
+  {{end}}
+
   {{if and .RepoClients (gt .RepoClients.UniqueIPs 0)}}
   <section class="panel" id="unique-ips">
     <span id="repo-clients" class="anchor-alias"></span>
@@ -191,7 +252,7 @@
     <div class="subtitle" style="margin-bottom: 1rem; color: var(--muted); font-size: 0.85rem;">Estimated from package manager access logs (Debian/APT, Arch/ALPM, RPM/DNF, Alpine/APK) &bull; Updated: {{.RepoClients.GeneratedAt}}</div>
 
     <div class="cards" style="margin-bottom: 1.5rem;">
-      <div class="card"><div class="card-label">Unique IPs (15 days)</div><div class="card-value">{{.RepoClients.UniqueIPs}}</div></div>
+      <div class="card"><div class="card-label">Unique IPs</div><div class="card-value">{{.RepoClients.UniqueIPs}}</div></div>
       <div class="card"><div class="card-label">Census Active Machines</div><div class="card-value">{{.RepoClients.CensusMachines}}</div></div>
       <div class="card"><div class="card-label">Completed Operations</div><div class="card-value">{{.RepoClients.CompletedOps}}</div></div>
     </div>
