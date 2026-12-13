@@ -143,16 +143,18 @@ func TestAnalyzeAccessLogs(t *testing.T) {
 		}
 	}
 
-	// Verify order: Recent Sysinstalls and Recent Remasters are at the top, followed by Top Sysinstalls and Unique IPs since 22 October 2026
-	topIdx := strings.Index(htmlRep, `id="top-sysinstalls"`)
+	// Verify order: Recent Remasters and Recent Sysinstalls are at the top, and Unique IPs since 22 October 2026 is at the end
 	recentSysIdx := strings.Index(htmlRep, `id="recent-sysinstalls"`)
 	recentRemIdx := strings.Index(htmlRep, `id="recent-remasters"`)
 	uniqueIPIdx := strings.Index(htmlRep, `id="unique-ips"`)
-	if topIdx == -1 || recentSysIdx == -1 || recentRemIdx == -1 || uniqueIPIdx == -1 {
-		t.Fatalf("expected top-sysinstalls, recent-sysinstalls, recent-remasters, and unique-ips panels in HTML")
+	if recentSysIdx == -1 || recentRemIdx == -1 || uniqueIPIdx == -1 {
+		t.Fatalf("expected recent-remasters, recent-sysinstalls, and unique-ips panels in HTML")
 	}
-	if !(recentSysIdx < recentRemIdx && recentRemIdx < topIdx && uniqueIPIdx > topIdx) {
-		t.Errorf("expected order: recent-sysinstalls < recent-remasters < top-sysinstalls < unique-ips, got %d, %d, %d, %d", recentSysIdx, recentRemIdx, topIdx, uniqueIPIdx)
+	if !(recentRemIdx < recentSysIdx && recentSysIdx < uniqueIPIdx) {
+		t.Errorf("expected order: recent-remasters < recent-sysinstalls < unique-ips, got %d, %d, %d", recentRemIdx, recentSysIdx, uniqueIPIdx)
+	}
+	if strings.Contains(htmlRep, `id="top-sysinstalls"`) {
+		t.Errorf("expected HTML dashboard to not contain top-sysinstalls panel")
 	}
 
 	// Verify Text summary includes the appended repo-clients section at the end
@@ -168,11 +170,13 @@ func TestAnalyzeAccessLogs(t *testing.T) {
 			t.Errorf("expected Text summary to contain %q", expected)
 		}
 	}
-	txtTopIdx := strings.Index(txtRep, "### Top 10 Sysinstalls")
 	txtRecentSysIdx := strings.Index(txtRep, "### Recent Sysinstalls")
 	txtRecentRemIdx := strings.Index(txtRep, "### Recent Remasters")
 	txtUniqueIPIdx := strings.Index(txtRep, "### Unique IPs since 22 October 2026")
-	if !(txtRecentSysIdx < txtRecentRemIdx && txtRecentRemIdx < txtTopIdx && txtUniqueIPIdx > txtTopIdx) {
-		t.Errorf("expected text order: Recent Sysinstalls < Recent Remasters < Top Sysinstalls < Unique IPs since 22 October 2026, got %d, %d, %d, %d", txtRecentSysIdx, txtRecentRemIdx, txtTopIdx, txtUniqueIPIdx)
+	if !(txtRecentRemIdx < txtRecentSysIdx && txtRecentSysIdx < txtUniqueIPIdx) {
+		t.Errorf("expected text order: Recent Remasters < Recent Sysinstalls < Unique IPs since 22 October 2026, got %d, %d, %d", txtRecentRemIdx, txtRecentSysIdx, txtUniqueIPIdx)
+	}
+	if strings.Contains(txtRep, "### Top 10 Sysinstalls") {
+		t.Errorf("expected text report to not contain Top 10 Sysinstalls section")
 	}
 }

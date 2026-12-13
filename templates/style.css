@@ -235,9 +235,10 @@ th {
   color: var(--muted);
 }
 
-#recent-sysinstalls,
 #recent-remasters,
-#top-sysinstalls {
+#recent-sysinstalls,
+#weekly-growth,
+#top-remasters {
   margin-bottom: 1.75rem;
 }
 

@@ -87,13 +87,15 @@ func TestCensusFormatsAndFallbacks(t *testing.T) {
 				"### Virt",
 				"### Init",
 				"### Arch",
-				"### Version",
 				"headless/cli",
 				"bare-metal",
 			} {
 				if !strings.Contains(body, expected) {
 					t.Errorf("expected text report to contain %q, got:\n%s", expected, body)
 				}
+			}
+			if strings.Contains(body, "### Version") {
+				t.Errorf("expected text report to not contain Version table, got:\n%s", body)
 			}
 			if strings.Contains(body, "### Action") {
 				t.Errorf("expected text report to not contain Action table, got:\n%s", body)
@@ -178,8 +180,18 @@ func TestCensusFormatsAndFallbacks(t *testing.T) {
 			if strings.Contains(body, `id="action"`) {
 				t.Errorf("expected HTML dashboard to not display Action table")
 			}
+			if strings.Contains(body, `id="version"`) || strings.Contains(body, `id="eggs-version"`) {
+				t.Errorf("expected HTML dashboard to not display Version table")
+			}
 
-			// Verify table order and anchor IDs: country, distro, desktop, display-server, virtualization, init-system, arch, version
+			// Verify recent-remasters appears before recent-sysinstalls
+			remIdx := strings.Index(body, `id="recent-remasters"`)
+			sysIdx := strings.Index(body, `id="recent-sysinstalls"`)
+			if remIdx == -1 || sysIdx == -1 || remIdx >= sysIdx {
+				t.Errorf("expected id=\"recent-remasters\" (pos %d) to appear before id=\"recent-sysinstalls\" (pos %d)", remIdx, sysIdx)
+			}
+
+			// Verify table order and anchor IDs: country, distro, desktop, display-server, virtualization, init-system, arch
 			headers := []string{
 				`id="country"`,
 				`id="distro"`,
@@ -188,7 +200,6 @@ func TestCensusFormatsAndFallbacks(t *testing.T) {
 				`id="virtualization"`,
 				`id="init-system"`,
 				`id="arch"`,
-				`id="version"`,
 			}
 			lastIdx := -1
 			for _, h := range headers {
@@ -215,7 +226,6 @@ func TestCensusFormatsAndFallbacks(t *testing.T) {
 				`id="display_server"`,
 				`id="virt"`,
 				`id="init"`,
-				`id="eggs-version"`,
 				`href="#country"`,
 				`href="#distro"`,
 				`href="#desktop"`,
@@ -508,15 +518,15 @@ func TestRenderArtisanStatsAndCatalog(t *testing.T) {
 		TotalEvents:    10,
 		UniqueMachines: 5,
 		Artisans:       artisans,
-		TopInstallations: []TopInstallation{
+		RecentRemasters: []RecentEvent{
 			{
+				Date:            "2026-10-24T10:00:00Z",
 				Country:         "IT",
 				Distro:          "debian",
 				Desktop:         "xfce",
 				DisplayServer:   "x11",
-				Arch:            "amd64",
 				EggsVersion:     "10.1.0",
-				SumSysinstall:   12,
+				Remaster:        true,
 				ArtisanNickname: "masterbuilder",
 				ArtisanURL:      "https://example.com/builder",
 			},
@@ -526,7 +536,10 @@ func TestRenderArtisanStatsAndCatalog(t *testing.T) {
 	}
 	sumHTML := renderHTMLSummary(sum)
 	if !strings.Contains(sumHTML, "@masterbuilder") {
-		t.Errorf("expected HTML summary top installations to contain artisan nickname @masterbuilder")
+		t.Errorf("expected HTML summary recent remasters to contain artisan nickname @masterbuilder")
+	}
+	if strings.Contains(sumHTML, `id="top-sysinstalls"`) {
+		t.Errorf("expected HTML summary to not contain top-sysinstalls table")
 	}
 	if strings.Contains(sumHTML, `id="community-artisans"`) {
 		t.Errorf("expected HTML summary to not contain community-artisans table")

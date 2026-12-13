@@ -348,59 +348,40 @@ func TestTopInstallationsRankingAndDeduplication(t *testing.T) {
 		t.Errorf("unexpected top 1: %+v", top1)
 	}
 
-	// 2. Verify plain text / markdown output contains the table with required columns
+	// 2. Verify plain text / markdown output omits Top 10 Sysinstalls and orders Recent Remasters before Recent Sysinstalls
 	reqTxt := httptest.NewRequest(http.MethodGet, "/api/census?format=txt", nil)
 	wTxt := httptest.NewRecorder()
 	srv.ServeHTTP(wTxt, reqTxt)
 	txtBody := wTxt.Body.String()
 
-	for _, col := range []string{
-		"### Top 10 Sysinstalls",
-		"Country",
-		"Distro",
-		"Desktop",
-		"Display Server",
-		"Arch",
-		"Version",
-		"Sysinstalls",
-		"openkylin",
-		"debian",
-		"ubuntu",
-		"arch",
-	} {
-		if !strings.Contains(txtBody, col) {
-			t.Errorf("expected text report to contain %q, got:\n%s", col, txtBody)
-		}
+	if strings.Contains(txtBody, "### Top 10 Sysinstalls") {
+		t.Errorf("expected text report to not contain Top 10 Sysinstalls, got:\n%s", txtBody)
 	}
 
-	// Verify Recent Sysinstalls and Recent Remasters appear right after Sysinstalls/Clones and before Top 10 Sysinstalls
 	idxSysClones := strings.Index(txtBody, "- Sysinstalls/Clones:")
-	idxTop := strings.Index(txtBody, "### Top 10 Sysinstalls")
+	idxCountry := strings.Index(txtBody, "### Country")
 	idxRecentSys := strings.Index(txtBody, "### Recent Sysinstalls")
 	idxRecentRem := strings.Index(txtBody, "### Recent Remasters")
-	if idxRecentSys == -1 || idxRecentRem == -1 || idxTop == -1 || idxSysClones == -1 || idxRecentSys <= idxSysClones || idxRecentRem <= idxRecentSys || idxRecentRem >= idxTop {
-		t.Errorf("expected Recent Sysinstalls and Recent Remasters to appear right after Sysinstalls/Clones and before Top 10 Sysinstalls in text summary")
+	if idxRecentSys == -1 || idxRecentRem == -1 || idxCountry == -1 || idxSysClones == -1 || idxRecentRem <= idxSysClones || idxRecentSys <= idxRecentRem || idxRecentSys >= idxCountry {
+		t.Errorf("expected Recent Remasters and Recent Sysinstalls to appear right after Sysinstalls/Clones and before Country in text summary")
 	}
 
-	// 3. Verify HTML output
+	// 3. Verify HTML output omits top-sysinstalls and orders recent-remasters before recent-sysinstalls
 	reqHTML := httptest.NewRequest(http.MethodGet, "/api/census?format=html", nil)
 	wHTML := httptest.NewRecorder()
 	srv.ServeHTTP(wHTML, reqHTML)
 	htmlBody := wHTML.Body.String()
 
 	idxHTMLSysClones := strings.Index(htmlBody, `id="sysinstalls-clones"`)
-	idxHTMLTop := strings.Index(htmlBody, `id="top-sysinstalls"`)
+	idxHTMLCountry := strings.Index(htmlBody, `id="country"`)
 	idxHTMLRecentSys := strings.Index(htmlBody, `id="recent-sysinstalls"`)
 	idxHTMLRecentRem := strings.Index(htmlBody, `id="recent-remasters"`)
-	if idxHTMLSysClones == -1 || idxHTMLTop == -1 || idxHTMLRecentSys == -1 || idxHTMLRecentRem == -1 || idxHTMLRecentSys <= idxHTMLSysClones || idxHTMLRecentRem <= idxHTMLRecentSys || idxHTMLRecentRem >= idxHTMLTop {
-		t.Errorf("expected recent-sysinstalls and recent-remasters panels to appear right after sysinstalls-clones card and before top-sysinstalls panel in HTML")
+	if idxHTMLSysClones == -1 || idxHTMLCountry == -1 || idxHTMLRecentSys == -1 || idxHTMLRecentRem == -1 || idxHTMLRecentRem <= idxHTMLSysClones || idxHTMLRecentSys <= idxHTMLRecentRem || idxHTMLRecentSys >= idxHTMLCountry {
+		t.Errorf("expected recent-remasters and recent-sysinstalls panels to appear right after sysinstalls-clones card and before country panel in HTML")
 	}
 
-	if !strings.Contains(htmlBody, `id="top-sysinstalls"`) {
-		t.Errorf("expected HTML to contain id=\"top-sysinstalls\"")
-	}
-	if !strings.Contains(htmlBody, "Top 10 Sysinstalls") {
-		t.Errorf("expected HTML to contain Top 10 Sysinstalls")
+	if strings.Contains(htmlBody, `id="top-sysinstalls"`) || strings.Contains(htmlBody, "Top 10 Sysinstalls") {
+		t.Errorf("expected HTML to not contain top-sysinstalls panel")
 	}
 	if !strings.Contains(htmlBody, "openkylin") {
 		t.Errorf("expected HTML to contain openkylin")

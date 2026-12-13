@@ -67,8 +67,8 @@ func renderTextSummary(s CensusSummary) string {
 			}
 		}
 	}
-	writeMarkdownRecentEvents(&buf, "Recent Sysinstalls", recentSys)
 	writeMarkdownRecentEvents(&buf, "Recent Remasters", recentRem)
+	writeMarkdownRecentEvents(&buf, "Recent Sysinstalls", recentSys)
 
 	writeMarkdownTable(&buf, "Country", "Country", s.ByCountry, s.TotalEvents)
 	writeMarkdownTable(&buf, "Distro", "Distro", s.ByDistro, s.TotalEvents)
@@ -77,9 +77,7 @@ func renderTextSummary(s CensusSummary) string {
 	writeMarkdownTable(&buf, "Virt", "Virt", s.ByVirt, s.TotalEvents)
 	writeMarkdownTable(&buf, "Init", "Init", s.ByInit, s.TotalEvents)
 	writeMarkdownTable(&buf, "Arch", "Arch", s.ByArch, s.TotalEvents)
-	writeMarkdownTable(&buf, "Version", "Version", s.ByVersion, s.TotalEvents)
 
-	writeMarkdownTopInstallations(&buf, s.TopInstallations)
 	if len(s.WeeklyGrowth) > 0 {
 		writeMarkdownWeeklyGrowth(&buf, s.WeeklyGrowth)
 	}

@@ -442,18 +442,6 @@ type HTMLRecentEventItem struct {
 	Sysinstall     bool
 }
 
-type HTMLTopInstallationItem struct {
-	Country        string
-	Distro         string
-	AuthorNickname string
-	AuthorURL      template.URL
-	Desktop        string
-	DisplayServer  string
-	Arch           string
-	EggsVersion    string
-	SumSysinstall  int
-}
-
 type HTMLWeeklyTrendItem struct {
 	WeekRange   string
 	Events      int
@@ -491,7 +479,6 @@ type HTMLSummaryView struct {
 	Tables            []HTMLTableCard
 	Authors           []HTMLAuthorSummaryItem
 	Artisans          []HTMLAuthorSummaryItem // Compatibility
-	TopInstallations  []HTMLTopInstallationItem
 	WeeklyGrowth      []HTMLWeeklyTrendItem
 	TopRemasters      []HTMLTopRemasterItem
 	RecentEvents      []HTMLRecentEventItem
@@ -545,7 +532,6 @@ func renderHTMLSummary(s CensusSummary) string {
 		{ID: "virtualization", Title: "Virtualization", ColName: "Virt", Aliases: []string{"virt"}, Rows: sortedRows(s.ByVirt, s.TotalEvents)},
 		{ID: "init-system", Title: "Init System", ColName: "Init", Aliases: []string{"init"}, Rows: sortedRows(s.ByInit, s.TotalEvents)},
 		{ID: "arch", Title: "Arch", ColName: "Arch", Rows: sortedRows(s.ByArch, s.TotalEvents)},
-		{ID: "version", Title: "Version", ColName: "Version", Aliases: []string{"eggs-version"}, Rows: sortedVersionRows(s.ByVersion, s.TotalEvents)},
 	}
 
 	rawAuthors := s.Authors
@@ -657,37 +643,6 @@ func renderHTMLSummary(s CensusSummary) string {
 		}
 	}
 
-	topItems := make([]HTMLTopInstallationItem, 0, len(s.TopInstallations))
-	for _, ti := range s.TopInstallations {
-		authorNick := ti.AuthorNickname
-		if authorNick == "" {
-			authorNick = ti.ArtisanNickname
-		}
-		authorURL := ti.AuthorURL
-		if authorURL == "" {
-			authorURL = ti.ArtisanURL
-		}
-		if authorNick != "" {
-			if !strings.HasPrefix(authorNick, "@") {
-				authorNick = "@" + authorNick
-			}
-			if !isSafeURL(authorURL) {
-				authorURL = "/api/community"
-			}
-		}
-		topItems = append(topItems, HTMLTopInstallationItem{
-			Country:        ti.Country,
-			Distro:         ti.Distro,
-			AuthorNickname: authorNick,
-			AuthorURL:      template.URL(authorURL),
-			Desktop:        ti.Desktop,
-			DisplayServer:  ti.DisplayServer,
-			Arch:           ti.Arch,
-			EggsVersion:    ti.EggsVersion,
-			SumSysinstall:  ti.SumSysinstall,
-		})
-	}
-
 	var repoView *HTMLRepoClientsView
 	if s.RepoClients != nil && s.RepoClients.UniqueIPs > 0 {
 		totalOps := s.ByAction["remaster"] + s.ByAction["sysinstall"]
@@ -752,7 +707,6 @@ func renderHTMLSummary(s CensusSummary) string {
 		Tables:            tables,
 		Authors:           authorItems,
 		Artisans:          authorItems,
-		TopInstallations:  topItems,
 		WeeklyGrowth:      weeklyItems,
 		TopRemasters:      topRemasterItems,
 		RecentEvents:      recentItems,
