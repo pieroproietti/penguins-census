@@ -91,18 +91,19 @@ func TestReleaseClientCachingAndFallback(t *testing.T) {
 	}
 }
 
-func TestSummaryHeaderVersionAndDownloadButtons(t *testing.T) {
-	// 1. Empty summary without version -> shows "Latest Release" + "Download Latest"
+func TestSummaryHeaderVersionButton(t *testing.T) {
+	// 1. Empty summary without version -> shows "Latest Release"
 	emptyHTML := renderHTMLSummary(CensusSummary{})
 	for _, expected := range []string{
 		`href="https://github.com/pieroproietti/penguins-eggs/releases/latest"`,
 		`Latest Release`,
-		`class="btn btn-primary" href="https://sourceforge.net/projects/penguins-eggs/files/latest/download"`,
-		`Download Latest`,
 	} {
 		if !strings.Contains(emptyHTML, expected) {
 			t.Errorf("expected empty summary HTML to contain %q", expected)
 		}
+	}
+	if strings.Contains(emptyHTML, "sourceforge.net") {
+		t.Errorf("expected summary HTML not to contain SourceForge link")
 	}
 
 	// 2. End-to-end GET /api/census?format=html with mock GitHub release endpoint
@@ -135,11 +136,12 @@ func TestSummaryHeaderVersionAndDownloadButtons(t *testing.T) {
 	for _, expected := range []string{
 		`href="https://github.com/pieroproietti/penguins-eggs/releases/latest"`,
 		`Latest: v26.12.9`,
-		`href="https://sourceforge.net/projects/penguins-eggs/files/latest/download"`,
-		`Download Latest`,
 	} {
 		if !strings.Contains(headerHTML, expected) {
 			t.Errorf("expected <header> to contain %q, got:\n%s", expected, headerHTML)
 		}
+	}
+	if strings.Contains(headerHTML, "sourceforge.net") {
+		t.Errorf("expected <header> not to contain SourceForge link, got:\n%s", headerHTML)
 	}
 }

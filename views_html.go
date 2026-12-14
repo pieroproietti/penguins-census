@@ -472,7 +472,6 @@ type HTMLSummaryView struct {
 	CSS               template.CSS
 	LatestVersion     string
 	LatestReleaseURL  template.URL
-	DownloadLatestURL template.URL
 	TotalEvents       int
 	UniqueMachines    int
 	RemasterCount     int
@@ -708,7 +707,6 @@ func renderHTMLSummary(s CensusSummary) string {
 		CSS:               template.CSS(embeddedCSS),
 		LatestVersion:     latestVer,
 		LatestReleaseURL:  template.URL(defaultGitHubLatestReleasePageURL),
-		DownloadLatestURL: template.URL(defaultSourceForgeDownloadURL),
 		TotalEvents:       s.TotalEvents,
 		UniqueMachines:    s.UniqueMachines,
 		RemasterCount:     s.ByAction["remaster"],
