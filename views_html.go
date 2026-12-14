@@ -469,9 +469,11 @@ type HTMLRepoClientsView struct {
 }
 
 type HTMLSummaryView struct {
-	CSS               template.CSS
-	LatestVersion     string
-	LatestReleaseURL  template.URL
+	CSS                template.CSS
+	LatestVersion      string
+	LatestDownloads    int
+	HasLatestDownloads bool
+	LatestReleaseURL   template.URL
 	TotalEvents       int
 	UniqueMachines    int
 	RemasterCount     int
@@ -702,11 +704,18 @@ func renderHTMLSummary(s CensusSummary) string {
 	if latestVer == "" {
 		latestVer = latestReleaseFromVersions(s.ByVersion)
 	}
+	latestDownloads := s.LatestDownloads
+	if latestDownloads < 0 {
+		latestDownloads = 0
+	}
+	hasLatestDownloads := s.HasLatestDownloads || latestDownloads > 0
 
 	data := HTMLSummaryView{
-		CSS:               template.CSS(embeddedCSS),
-		LatestVersion:     latestVer,
-		LatestReleaseURL:  template.URL(defaultGitHubLatestReleasePageURL),
+		CSS:                template.CSS(embeddedCSS),
+		LatestVersion:      latestVer,
+		LatestDownloads:    latestDownloads,
+		HasLatestDownloads: hasLatestDownloads,
+		LatestReleaseURL:   template.URL(defaultGitHubLatestReleasePageURL),
 		TotalEvents:       s.TotalEvents,
 		UniqueMachines:    s.UniqueMachines,
 		RemasterCount:     s.ByAction["remaster"],

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -58,7 +59,7 @@ func TestReleaseClientCachingAndFallback(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"tag_name":"26.12.8","html_url":"https://github.com/pieroproietti/penguins-eggs/releases/tag/v26.12.8"}`))
+		_, _ = w.Write([]byte(`{"tag_name":"26.12.8","html_url":"https://github.com/pieroproietti/penguins-eggs/releases/tag/v26.12.8","assets":[{"name":"penguins-eggs_amd64.deb","download_count":210},{"name":"penguins-eggs_arm64.deb","download_count":45}]}`))
 	}))
 	defer mockGH.Close()
 
@@ -66,9 +67,9 @@ func TestReleaseClientCachingAndFallback(t *testing.T) {
 	rc.SetAPIURL(mockGH.URL)
 	rc.SetHTTPClient(mockGH.Client())
 
-	v1 := rc.LatestVersion()
-	if v1 != "v26.12.8" {
-		t.Fatalf("expected v26.12.8, got %q", v1)
+	r1 := rc.LatestRelease()
+	if r1.Version != "v26.12.8" || r1.Downloads != 255 || !r1.HasDownloads {
+		t.Fatalf("expected v26.12.8 with 255 downloads, got %+v", r1)
 	}
 	v2 := rc.LatestVersion()
 	if v2 != "v26.12.8" {
@@ -78,13 +79,13 @@ func TestReleaseClientCachingAndFallback(t *testing.T) {
 		t.Errorf("expected 1 HTTP hit due to caching, got %d", gotHits)
 	}
 
-	// Expire TTL and simulate GitHub outage: lastGoodVersion must be preserved
+	// Expire TTL and simulate GitHub outage: lastGoodInfo (version + downloads) must be preserved
 	failMode.Store(true)
 	time.Sleep(55 * time.Millisecond)
 
-	v3 := rc.LatestVersion()
-	if v3 != "v26.12.8" {
-		t.Errorf("expected last known good version v26.12.8 on upstream error, got %q", v3)
+	r3 := rc.LatestRelease()
+	if r3.Version != "v26.12.8" || r3.Downloads != 255 || !r3.HasDownloads {
+		t.Errorf("expected last known good release v26.12.8 (255 downloads) on upstream error, got %+v", r3)
 	}
 	if gotHits := atomic.LoadInt32(&hits); gotHits != 2 {
 		t.Errorf("expected 2 HTTP hits after TTL expiration, got %d", gotHits)
@@ -92,24 +93,32 @@ func TestReleaseClientCachingAndFallback(t *testing.T) {
 }
 
 func TestSummaryHeaderVersionButton(t *testing.T) {
-	// 1. Empty summary without version -> shows "Latest Release"
+	// 1. Empty summary without version -> shows "Latest Release" without download badge
 	emptyHTML := renderHTMLSummary(CensusSummary{})
+	emptyHeaderEnd := strings.Index(emptyHTML, "</header>")
+	if emptyHeaderEnd == -1 {
+		t.Fatalf("expected </header> in empty summary HTML")
+	}
+	emptyHeader := emptyHTML[:emptyHeaderEnd]
 	for _, expected := range []string{
 		`href="https://github.com/pieroproietti/penguins-eggs/releases/latest"`,
 		`Latest Release`,
 	} {
-		if !strings.Contains(emptyHTML, expected) {
-			t.Errorf("expected empty summary HTML to contain %q", expected)
+		if !strings.Contains(emptyHeader, expected) {
+			t.Errorf("expected empty summary header to contain %q", expected)
 		}
+	}
+	if strings.Contains(emptyHeader, `class="btn-badge"`) {
+		t.Errorf("expected empty summary header not to display download badge")
 	}
 	if strings.Contains(emptyHTML, "sourceforge.net") {
 		t.Errorf("expected summary HTML not to contain SourceForge link")
 	}
 
-	// 2. End-to-end GET /api/census?format=html with mock GitHub release endpoint
+	// 2. End-to-end GET /api/census?format=html and ?format=json with mock GitHub release endpoint
 	mockGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"tag_name":"v26.12.9"}`))
+		_, _ = w.Write([]byte(`{"tag_name":"v26.12.9","assets":[{"download_count":120},{"download_count":38}]}`))
 	}))
 	defer mockGH.Close()
 
@@ -136,6 +145,9 @@ func TestSummaryHeaderVersionButton(t *testing.T) {
 	for _, expected := range []string{
 		`href="https://github.com/pieroproietti/penguins-eggs/releases/latest"`,
 		`Latest: v26.12.9`,
+		`class="btn-badge"`,
+		`title="158 downloads on GitHub"`,
+		`>158</span>`,
 	} {
 		if !strings.Contains(headerHTML, expected) {
 			t.Errorf("expected <header> to contain %q, got:\n%s", expected, headerHTML)
@@ -143,5 +155,20 @@ func TestSummaryHeaderVersionButton(t *testing.T) {
 	}
 	if strings.Contains(headerHTML, "sourceforge.net") {
 		t.Errorf("expected <header> not to contain SourceForge link, got:\n%s", headerHTML)
+	}
+
+	// Verify JSON endpoint also includes latest_downloads
+	reqJSON := httptest.NewRequest(http.MethodGet, "/api/census?format=json", nil)
+	wJSON := httptest.NewRecorder()
+	srv.ServeHTTP(wJSON, reqJSON)
+	if wJSON.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for JSON, got %d", wJSON.Code)
+	}
+	var sum CensusSummary
+	if err := json.Unmarshal(wJSON.Body.Bytes(), &sum); err != nil {
+		t.Fatalf("failed to decode JSON summary: %v", err)
+	}
+	if sum.LatestVersion != "v26.12.9" || sum.LatestDownloads != 158 {
+		t.Errorf("expected JSON latest_version=v26.12.9 and latest_downloads=158, got version=%q downloads=%d", sum.LatestVersion, sum.LatestDownloads)
 	}
 }

@@ -766,8 +766,10 @@ func (s *CensusServer) handleGet(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if rClient != nil {
-		if ver := rClient.LatestVersion(); ver != "" {
-			summary.LatestVersion = ver
+		if info := rClient.LatestRelease(); info.Version != "" {
+			summary.LatestVersion = info.Version
+			summary.LatestDownloads = info.Downloads
+			summary.HasLatestDownloads = info.HasDownloads
 		}
 	}
 

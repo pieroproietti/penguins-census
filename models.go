@@ -185,7 +185,9 @@ type RepoAnalysisSummary struct {
 }
 
 type CensusSummary struct {
-	LatestVersion     string               `json:"latest_version,omitempty"`
+	LatestVersion      string               `json:"latest_version,omitempty"`
+	LatestDownloads    int                  `json:"latest_downloads,omitempty"`
+	HasLatestDownloads bool                 `json:"-"`
 	TotalEvents       int                  `json:"total_events"`
 	UniqueMachines    int                  `json:"unique_machines"`
 	TotalCountries    int                  `json:"total_countries"`

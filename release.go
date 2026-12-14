@@ -84,17 +84,23 @@ func latestReleaseFromVersions(byVersion map[string]int) string {
 	return ""
 }
 
+type ReleaseInfo struct {
+	Version      string
+	Downloads    int
+	HasDownloads bool
+}
+
 type ReleaseClient struct {
-	mu              sync.RWMutex
-	cachedVersion   string
-	lastGoodVersion string
-	cachedAt        time.Time
-	hasAttempted    bool
-	lastSucceeded   bool
-	ttl             time.Duration
-	retryTTL        time.Duration
-	httpClient      *http.Client
-	apiURL          string
+	mu            sync.RWMutex
+	cachedInfo    ReleaseInfo
+	lastGoodInfo  ReleaseInfo
+	cachedAt      time.Time
+	hasAttempted  bool
+	lastSucceeded bool
+	ttl           time.Duration
+	retryTTL      time.Duration
+	httpClient    *http.Client
+	apiURL        string
 }
 
 var defaultReleaseClient = NewReleaseClient(30 * time.Minute)
@@ -131,12 +137,27 @@ func (rc *ReleaseClient) SetHTTPClient(client *http.Client) {
 }
 
 func (rc *ReleaseClient) SetCached(version string) {
+	rc.SetCachedRelease(version, 0, false)
+}
+
+func (rc *ReleaseClient) SetCachedRelease(version string, downloads int, hasDownloads bool) {
 	norm := normalizeVersionTag(version)
+	if downloads < 0 {
+		downloads = 0
+	}
+	if downloads > 0 {
+		hasDownloads = true
+	}
+	info := ReleaseInfo{
+		Version:      norm,
+		Downloads:    downloads,
+		HasDownloads: hasDownloads,
+	}
 	rc.mu.Lock()
 	defer rc.mu.Unlock()
-	rc.cachedVersion = norm
+	rc.cachedInfo = info
 	if norm != "" {
-		rc.lastGoodVersion = norm
+		rc.lastGoodInfo = info
 	}
 	rc.cachedAt = time.Now()
 	rc.hasAttempted = true
@@ -144,11 +165,15 @@ func (rc *ReleaseClient) SetCached(version string) {
 }
 
 func (rc *ReleaseClient) LatestVersion() string {
+	return rc.LatestRelease().Version
+}
+
+func (rc *ReleaseClient) LatestRelease() ReleaseInfo {
 	rc.mu.RLock()
 	hasAttempted := rc.hasAttempted
 	lastSucceeded := rc.lastSucceeded
 	cachedAt := rc.cachedAt
-	cachedVersion := rc.cachedVersion
+	cachedInfo := rc.cachedInfo
 	apiURL := rc.apiURL
 	client := rc.httpClient
 	ttl := rc.ttl
@@ -161,15 +186,15 @@ func (rc *ReleaseClient) LatestVersion() string {
 			effectiveTTL = ttl
 		}
 		if time.Since(cachedAt) < effectiveTTL {
-			return cachedVersion
+			return cachedInfo
 		}
 	}
 
 	if apiURL == "" || client == nil {
-		return cachedVersion
+		return cachedInfo
 	}
 
-	resolved := ""
+	var resolved ReleaseInfo
 	req, err := http.NewRequest(http.MethodGet, apiURL, nil)
 	if err == nil {
 		req.Header.Set("Accept", "application/vnd.github+json")
@@ -181,6 +206,9 @@ func (rc *ReleaseClient) LatestVersion() string {
 				var ghResp struct {
 					TagName string `json:"tag_name"`
 					Name    string `json:"name"`
+					Assets  []struct {
+						DownloadCount int `json:"download_count"`
+					} `json:"assets"`
 				}
 				if jsonErr := json.NewDecoder(resp.Body).Decode(&ghResp); jsonErr == nil {
 					candidate := strings.TrimSpace(ghResp.TagName)
@@ -188,7 +216,17 @@ func (rc *ReleaseClient) LatestVersion() string {
 						candidate = strings.TrimSpace(ghResp.Name)
 					}
 					if candidate != "" {
-						resolved = normalizeVersionTag(candidate)
+						totalDownloads := 0
+						for _, a := range ghResp.Assets {
+							if a.DownloadCount > 0 {
+								totalDownloads += a.DownloadCount
+							}
+						}
+						resolved = ReleaseInfo{
+							Version:      normalizeVersionTag(candidate),
+							Downloads:    totalDownloads,
+							HasDownloads: len(ghResp.Assets) > 0,
+						}
 					}
 				}
 			}
@@ -198,15 +236,15 @@ func (rc *ReleaseClient) LatestVersion() string {
 	rc.mu.Lock()
 	rc.cachedAt = time.Now()
 	rc.hasAttempted = true
-	if resolved != "" {
-		rc.cachedVersion = resolved
-		rc.lastGoodVersion = resolved
+	if resolved.Version != "" {
+		rc.cachedInfo = resolved
+		rc.lastGoodInfo = resolved
 		rc.lastSucceeded = true
 	} else {
-		rc.cachedVersion = rc.lastGoodVersion
+		rc.cachedInfo = rc.lastGoodInfo
 		rc.lastSucceeded = false
 	}
-	out := rc.cachedVersion
+	out := rc.cachedInfo
 	rc.mu.Unlock()
 
 	return out
