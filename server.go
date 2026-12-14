@@ -32,6 +32,7 @@ type CensusServer struct {
 	communityDir   string
 	githubAuth     *GitHubAuthConfig
 	gravatarClient *GravatarClient
+	releaseClient  *ReleaseClient
 }
 
 func NewCensusServer(dataPath, mmdbPath string) *CensusServer {
@@ -62,6 +63,7 @@ func NewCensusServer(dataPath, mmdbPath string) *CensusServer {
 		communityDir:   commDir,
 		githubAuth:     ghAuth,
 		gravatarClient: NewGravatarClient(6 * time.Hour),
+		releaseClient:  defaultReleaseClient,
 	}
 	if mmdbPath != "" {
 		if reader, err := maxminddb.Open(mmdbPath); err == nil {
@@ -85,6 +87,33 @@ func (s *CensusServer) SetGravatarClient(client *http.Client) {
 	if s.gravatarClient != nil {
 		s.gravatarClient.SetHTTPClient(client)
 	}
+}
+
+func (s *CensusServer) ensureDedicatedReleaseClientLocked() {
+	if s.releaseClient == nil || s.releaseClient == defaultReleaseClient {
+		s.releaseClient = NewReleaseClient(30 * time.Minute)
+	}
+}
+
+func (s *CensusServer) SetReleaseAPIURL(url string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureDedicatedReleaseClientLocked()
+	s.releaseClient.SetAPIURL(url)
+}
+
+func (s *CensusServer) SetReleaseClient(client *http.Client) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureDedicatedReleaseClientLocked()
+	s.releaseClient.SetHTTPClient(client)
+}
+
+func (s *CensusServer) SetCachedLatestVersion(version string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensureDedicatedReleaseClientLocked()
+	s.releaseClient.SetCached(version)
 }
 
 func (s *CensusServer) SetCommunityDir(dir string) {
@@ -726,6 +755,7 @@ func (s *CensusServer) handleCommunityMe(w http.ResponseWriter, r *http.Request)
 func (s *CensusServer) handleGet(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	summary, err := loadCensusSummary(s.dataPath, s.getCommunityDir(), s.gravatarClient)
+	rClient := s.releaseClient
 	s.mu.Unlock()
 
 	if err != nil && !os.IsNotExist(err) {
@@ -733,6 +763,12 @@ func (s *CensusServer) handleGet(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(`{"error":"failed to read census data"}`))
 		return
+	}
+
+	if rClient != nil {
+		if ver := rClient.LatestVersion(); ver != "" {
+			summary.LatestVersion = ver
+		}
 	}
 
 	respondSummary(w, r, summary)

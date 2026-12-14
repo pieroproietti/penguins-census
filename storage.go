@@ -1086,6 +1086,7 @@ func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, err
 	summary.TotalDistros = len(summary.ByDistro)
 	summary.CountryCount = summary.TotalCountries
 	summary.DistroCount = summary.TotalDistros
+	summary.LatestVersion = latestReleaseFromVersions(summary.ByVersion)
 
 	// Aggregate unique sysinstall installations
 	type groupKey struct {

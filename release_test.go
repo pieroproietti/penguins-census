@@ -1,0 +1,145 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestLatestReleaseFromVersions(t *testing.T) {
+	byVersion := map[string]int{
+		"":                         2,
+		"0.1":                      1,
+		"1.0":                      1,
+		"3b991c3":                  1,
+		"99a1b2c":                  1,
+		"devel":                    3,
+		"development":              1,
+		"v26.11.26":                10,
+		"v26.11.26-1-fedora-dev02": 1,
+		"v26.11.26-2":              5,
+		"v26.11.26-2-g3b991c3":     2,
+		"v26.12.7":                 8,
+		"v26.12.7-4":               4,
+		"v26.12.7-24-g465e9a8":     3,
+		"v26.12.13-1135":           7,
+	}
+
+	got := latestReleaseFromVersions(byVersion)
+	if got != "v26.12.7-4" {
+		t.Errorf("expected latest clean release v26.12.7-4, got %q", got)
+	}
+
+	gotNormalized := latestReleaseFromVersions(map[string]int{
+		"10.1.0": 3,
+		"10.0.9": 5,
+	})
+	if gotNormalized != "v10.1.0" {
+		t.Errorf("expected normalized v10.1.0, got %q", gotNormalized)
+	}
+
+	if empty := latestReleaseFromVersions(map[string]int{"devel": 2, "3b991c3": 1}); empty != "" {
+		t.Errorf("expected empty string when only non-semver versions exist, got %q", empty)
+	}
+}
+
+func TestReleaseClientCachingAndFallback(t *testing.T) {
+	var hits int32
+	var failMode atomic.Bool
+
+	mockGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		if failMode.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"tag_name":"26.12.8","html_url":"https://github.com/pieroproietti/penguins-eggs/releases/tag/v26.12.8"}`))
+	}))
+	defer mockGH.Close()
+
+	rc := NewReleaseClient(40 * time.Millisecond)
+	rc.SetAPIURL(mockGH.URL)
+	rc.SetHTTPClient(mockGH.Client())
+
+	v1 := rc.LatestVersion()
+	if v1 != "v26.12.8" {
+		t.Fatalf("expected v26.12.8, got %q", v1)
+	}
+	v2 := rc.LatestVersion()
+	if v2 != "v26.12.8" {
+		t.Fatalf("expected cached v26.12.8, got %q", v2)
+	}
+	if gotHits := atomic.LoadInt32(&hits); gotHits != 1 {
+		t.Errorf("expected 1 HTTP hit due to caching, got %d", gotHits)
+	}
+
+	// Expire TTL and simulate GitHub outage: lastGoodVersion must be preserved
+	failMode.Store(true)
+	time.Sleep(55 * time.Millisecond)
+
+	v3 := rc.LatestVersion()
+	if v3 != "v26.12.8" {
+		t.Errorf("expected last known good version v26.12.8 on upstream error, got %q", v3)
+	}
+	if gotHits := atomic.LoadInt32(&hits); gotHits != 2 {
+		t.Errorf("expected 2 HTTP hits after TTL expiration, got %d", gotHits)
+	}
+}
+
+func TestSummaryHeaderVersionAndDownloadButtons(t *testing.T) {
+	// 1. Empty summary without version -> shows "Latest Release" + "Download Latest"
+	emptyHTML := renderHTMLSummary(CensusSummary{})
+	for _, expected := range []string{
+		`href="https://github.com/pieroproietti/penguins-eggs/releases/latest"`,
+		`Latest Release`,
+		`class="btn btn-primary" href="https://sourceforge.net/projects/penguins-eggs/files/latest/download"`,
+		`Download Latest`,
+	} {
+		if !strings.Contains(emptyHTML, expected) {
+			t.Errorf("expected empty summary HTML to contain %q", expected)
+		}
+	}
+
+	// 2. End-to-end GET /api/census?format=html with mock GitHub release endpoint
+	mockGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"tag_name":"v26.12.9"}`))
+	}))
+	defer mockGH.Close()
+
+	tmpDir := t.TempDir()
+	srv := NewCensusServer(filepath.Join(tmpDir, "census.jsonl"), "")
+	defer srv.Close()
+	srv.SetReleaseAPIURL(mockGH.URL)
+	srv.SetReleaseClient(mockGH.Client())
+
+	req := httptest.NewRequest(http.MethodGet, "/api/census?format=html", nil)
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d", w.Code)
+	}
+
+	body := w.Body.String()
+	headerEnd := strings.Index(body, "</header>")
+	if headerEnd == -1 {
+		t.Fatalf("expected </header> in HTML output")
+	}
+	headerHTML := body[:headerEnd]
+
+	for _, expected := range []string{
+		`href="https://github.com/pieroproietti/penguins-eggs/releases/latest"`,
+		`Latest: v26.12.9`,
+		`href="https://sourceforge.net/projects/penguins-eggs/files/latest/download"`,
+		`Download Latest`,
+	} {
+		if !strings.Contains(headerHTML, expected) {
+			t.Errorf("expected <header> to contain %q, got:\n%s", expected, headerHTML)
+		}
+	}
+}
