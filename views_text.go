@@ -74,8 +74,8 @@ func renderTextSummary(s CensusSummary) string {
 	writeMarkdownTable(&buf, "Distro", "Distro", s.ByDistro, s.TotalEvents)
 	writeMarkdownTable(&buf, "Desktop", "Desktop", s.ByDesktop, s.TotalEvents)
 	writeMarkdownTable(&buf, "Display Server", "Display Server", s.ByDisplayServer, s.TotalEvents)
-	writeMarkdownTable(&buf, "Virt", "Virt", s.ByVirt, s.TotalEvents)
 	writeMarkdownTable(&buf, "Init", "Init", s.ByInit, s.TotalEvents)
+	writeMarkdownTable(&buf, "Virt", "Virt", s.ByVirt, s.TotalEvents)
 	writeMarkdownTable(&buf, "Arch", "Arch", s.ByArch, s.TotalEvents)
 
 	if len(s.WeeklyGrowth) > 0 {

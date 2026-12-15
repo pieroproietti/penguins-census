@@ -84,8 +84,8 @@ func TestCensusFormatsAndFallbacks(t *testing.T) {
 				"### Distro",
 				"### Desktop",
 				"### Display Server",
-				"### Virt",
 				"### Init",
+				"### Virt",
 				"### Arch",
 				"headless/cli",
 				"bare-metal",
@@ -191,14 +191,14 @@ func TestCensusFormatsAndFallbacks(t *testing.T) {
 				t.Errorf("expected id=\"recent-remasters\" (pos %d) to appear before id=\"recent-sysinstalls\" (pos %d)", remIdx, sysIdx)
 			}
 
-			// Verify table order and anchor IDs: country, distro, desktop, display-server, virtualization, init-system, arch
+			// Verify table order and anchor IDs: country, distro, desktop, display-server, init-system, virtualization, arch
 			headers := []string{
 				`id="country"`,
 				`id="distro"`,
 				`id="desktop"`,
 				`id="display-server"`,
-				`id="virtualization"`,
 				`id="init-system"`,
+				`id="virtualization"`,
 				`id="arch"`,
 			}
 			lastIdx := -1

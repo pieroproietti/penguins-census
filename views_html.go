@@ -533,8 +533,8 @@ func renderHTMLSummary(s CensusSummary) string {
 		{ID: "distro", Title: "Distro", ColName: "Distro", Rows: sortedRows(s.ByDistro, s.TotalEvents)},
 		{ID: "desktop", Title: "Desktop", ColName: "Desktop", Rows: sortedRows(s.ByDesktop, s.TotalEvents)},
 		{ID: "display-server", Title: "Display Server", ColName: "Display Server", Aliases: []string{"display_server"}, Rows: sortedRows(s.ByDisplayServer, s.TotalEvents)},
-		{ID: "virtualization", Title: "Virtualization", ColName: "Virt", Aliases: []string{"virt"}, Rows: sortedRows(s.ByVirt, s.TotalEvents)},
 		{ID: "init-system", Title: "Init System", ColName: "Init", Aliases: []string{"init"}, Rows: sortedRows(s.ByInit, s.TotalEvents)},
+		{ID: "virtualization", Title: "Virtualization", ColName: "Virt", Aliases: []string{"virt"}, Rows: sortedRows(s.ByVirt, s.TotalEvents)},
 		{ID: "arch", Title: "Arch", ColName: "Arch", Rows: sortedRows(s.ByArch, s.TotalEvents)},
 	}
 
