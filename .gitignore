@@ -2,6 +2,9 @@
 # https://github.com/github/gitignore/blob/main/community/Golang/Go.AllowList.gitignore
 #
 # Binaries for programs and plugins
+# ci serve solo per riferimento
+census.jsonl
+census.jsonl.bak
 *.exe
 *.exe~
 *.dll
