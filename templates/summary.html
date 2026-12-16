@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Penguins Eggs Worldwide Usage</title>
+<title>Penguins eggs Census</title>
 <style>
 {{.CSS}}
 </style>
@@ -12,18 +12,28 @@
 <div class="container">
   <header>
     <div>
-      <h1>Penguins Eggs Worldwide Usage</h1>
+      <h1><a href="https://penguins-eggs.net/api/census" class="anchor-link">Penguins eggs Census</a></h1>
       <div class="subtitle">Since 22 October 2026 &bull; Privacy-respecting aggregated telemetry (no IP addresses stored)</div>
     </div>
     <div class="links">
       <a class="btn" href="https://penguins-eggs.net" target="_blank" rel="noopener">Home</a>
-      <a class="btn" href="/api/community">🐧 Authors</a>
+      <!--a class="btn" href="/api/community">🐧 Authors</a-->
       <a class="btn" href="{{.LatestReleaseURL}}" target="_blank" rel="noopener noreferrer" title="Latest Penguins Eggs release on GitHub{{if .HasLatestDownloads}} ({{.LatestDownloads}} downloads){{end}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>{{if .LatestVersion}}Latest: {{.LatestVersion}}{{else}}Latest Release{{end}}{{if .HasLatestDownloads}}<span class="btn-badge" title="{{.LatestDownloads}} downloads on GitHub"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>{{.LatestDownloads}}</span>{{end}}</a>
-      {{if and .RepoClients (gt .RepoClients.UniqueIPs 0)}}<a class="btn" href="#unique-ips">Unique IPs</a>{{end}}
-      <a class="btn" href="?format=txt">Plain Text / Markdown</a>
-      <a class="btn" href="?format=json">Raw JSON</a>
+      <a class="btn" href="https://github.com/pieroproietti/penguins-eggs/releases/tag/naked-2026-12-16">🐧 Isos</a>
+      <a class="btn" href="{{.TxtFormatURL}}">Plain Text / Markdown</a>
+      <a class="btn" href="{{.JSONFormatURL}}">Raw JSON</a>
     </div>
   </header>
+
+  {{if .ActiveFilters}}
+  <div class="filter-bar" id="active-filters">
+    <span class="filter-bar-label">Filtered by:</span>
+    {{range .ActiveFilters}}
+    <a class="filter-chip" href="{{.RemoveURL}}" title="Remove {{.Label}} filter">{{.Label}}: <strong>{{.Value}}</strong> <span class="filter-chip-remove" aria-hidden="true">&times;</span></a>
+    {{end}}
+    <a class="filter-clear" href="{{.ClearFiltersURL}}">Reset filters</a>
+  </div>
+  {{end}}
 
   <div class="cards" id="overview">
     <div class="card" id="total-events"><div class="card-label">Total Events</div><div class="card-value">{{.TotalEvents}}</div></div>
@@ -53,16 +63,16 @@
         {{range .RecentRemasters}}
         <tr>
           <td>{{if .Date}}{{.Date}}{{else}}<span class="muted">&mdash;</span>{{end}}</td>
-          <td>{{.Country}}</td>
+          <td><a href="{{.CountryFilterURL}}" class="filter-link{{if .CountryActive}} active{{end}}" title="Filter by country: {{.Country}}">{{.Country}}</a></td>
           <td>
-            {{.Distro}}
+            <a href="{{.DistroFilterURL}}" class="filter-link{{if .DistroActive}} active{{end}}" title="Filter by distro: {{.Distro}}">{{.Distro}}</a>
             {{if .AuthorNickname}}
             <a href="{{.AuthorURL}}" class="author-badge" target="_blank" rel="noopener noreferrer" title="Respin Author">{{.AuthorNickname}}</a>
             {{end}}
           </td>
-          <td>{{.Desktop}}</td>
-          <td>{{.DisplayServer}}</td>
-          <td>{{if .EggsVersion}}{{.EggsVersion}}{{else}}<span class="muted">&mdash;</span>{{end}}</td>
+          <td><a href="{{.DesktopFilterURL}}" class="filter-link{{if .DesktopActive}} active{{end}}" title="Filter by desktop: {{.Desktop}}">{{.Desktop}}</a></td>
+          <td><a href="{{.DisplayServerFilterURL}}" class="filter-link{{if .DisplayServerActive}} active{{end}}" title="Filter by display server: {{.DisplayServer}}">{{.DisplayServer}}</a></td>
+          <td>{{if .EggsVersion}}<a href="{{.VersionFilterURL}}" class="filter-link{{if .VersionActive}} active{{end}}" title="Filter by version: {{.EggsVersion}}">{{.EggsVersion}}</a>{{else}}<span class="muted">&mdash;</span>{{end}}</td>
           <td class="center">{{if .Clone}}<span class="check">&#10003;</span>{{else}}<span class="muted">&mdash;</span>{{end}}</td>
         </tr>
         {{end}}
@@ -92,16 +102,16 @@
         {{range .RecentSysinstalls}}
         <tr>
           <td>{{if .Date}}{{.Date}}{{else}}<span class="muted">&mdash;</span>{{end}}</td>
-          <td>{{.Country}}</td>
+          <td><a href="{{.CountryFilterURL}}" class="filter-link{{if .CountryActive}} active{{end}}" title="Filter by country: {{.Country}}">{{.Country}}</a></td>
           <td>
-            {{.Distro}}
+            <a href="{{.DistroFilterURL}}" class="filter-link{{if .DistroActive}} active{{end}}" title="Filter by distro: {{.Distro}}">{{.Distro}}</a>
             {{if .AuthorNickname}}
             <a href="{{.AuthorURL}}" class="author-badge" target="_blank" rel="noopener noreferrer" title="Respin Author">{{.AuthorNickname}}</a>
             {{end}}
           </td>
-          <td>{{.Desktop}}</td>
-          <td>{{.DisplayServer}}</td>
-          <td>{{if .EggsVersion}}{{.EggsVersion}}{{else}}<span class="muted">&mdash;</span>{{end}}</td>
+          <td><a href="{{.DesktopFilterURL}}" class="filter-link{{if .DesktopActive}} active{{end}}" title="Filter by desktop: {{.Desktop}}">{{.Desktop}}</a></td>
+          <td><a href="{{.DisplayServerFilterURL}}" class="filter-link{{if .DisplayServerActive}} active{{end}}" title="Filter by display server: {{.DisplayServer}}">{{.DisplayServer}}</a></td>
+          <td>{{if .EggsVersion}}<a href="{{.VersionFilterURL}}" class="filter-link{{if .VersionActive}} active{{end}}" title="Filter by version: {{.EggsVersion}}">{{.EggsVersion}}</a>{{else}}<span class="muted">&mdash;</span>{{end}}</td>
           <td class="center">{{if .Clone}}<span class="check">&#10003;</span>{{else}}<span class="muted">&mdash;</span>{{end}}</td>
         </tr>
         {{end}}
@@ -130,7 +140,7 @@
           {{range .Rows}}
           <tr>
             <td>
-              <span class="label">{{.Key}}</span>
+              {{if .FilterURL}}<a href="{{.FilterURL}}" class="label filter-link{{if .Active}} active{{end}}" title="Filter by {{.Key}}">{{.Key}}</a>{{else}}<span class="label">{{.Key}}</span>{{end}}
               <div class="bar"><div class="fill" style="width:{{printf "%.1f" .Percent}}%"></div></div>
             </td>
             <td class="num">{{.Count}}</td>
@@ -189,67 +199,19 @@
         {{range .TopRemasters}}
         <tr>
           <td><code>{{.ShortID}}</code></td>
-          <td>{{.Country}}</td>
+          <td><a href="{{.CountryFilterURL}}" class="filter-link{{if .CountryActive}} active{{end}}" title="Filter by country: {{.Country}}">{{.Country}}</a></td>
           <td>
-            {{.Distro}}
+            <a href="{{.DistroFilterURL}}" class="filter-link{{if .DistroActive}} active{{end}}" title="Filter by distro: {{.Distro}}">{{.Distro}}</a>
             {{if .AuthorNickname}}
             <a href="{{.AuthorURL}}" class="author-badge" target="_blank" rel="noopener noreferrer" title="Respin Author">{{.AuthorNickname}}</a>
             {{end}}
           </td>
-          <td>{{.Desktop}}</td>
+          <td><a href="{{.DesktopFilterURL}}" class="filter-link{{if .DesktopActive}} active{{end}}" title="Filter by desktop: {{.Desktop}}">{{.Desktop}}</a></td>
           <td class="num">{{.Installs}}</td>
         </tr>
         {{end}}
       </tbody>
     </table>
-  </section>
-  {{end}}
-
-  {{if and .RepoClients (gt .RepoClients.UniqueIPs 0)}}
-  <section class="panel" id="unique-ips">
-    <span id="repo-clients" class="anchor-alias"></span>
-    <span id="unique-ips-last-15-days" class="anchor-alias"></span>
-    <h2><a href="#unique-ips" class="anchor-link">Unique IPs since 22 October 2026</a></h2>
-    <div class="subtitle" style="margin-bottom: 1rem; color: var(--muted); font-size: 0.85rem;">Estimated from package manager access logs (Debian/APT, Arch/ALPM, RPM/DNF, Alpine/APK) &bull; Updated: {{.RepoClients.GeneratedAt}}</div>
-
-    <div class="cards" style="margin-bottom: 1.5rem;">
-      <div class="card"><div class="card-label">Unique IPs</div><div class="card-value">{{.RepoClients.UniqueIPs}}</div></div>
-      <div class="card"><div class="card-label">Census Active Machines</div><div class="card-value">{{.RepoClients.CensusMachines}}</div></div>
-      <div class="card"><div class="card-label">Completed Operations</div><div class="card-value">{{.RepoClients.CompletedOps}}</div></div>
-    </div>
-
-    <div class="grid">
-      {{range .RepoClients.Tables}}
-      <section class="panel" id="{{.ID}}">
-        <h2><a href="#{{.ID}}" class="anchor-link">{{.Title}}</a></h2>
-        <table>
-          <thead>
-            <tr>
-              <th>{{.ColName}}</th>
-              <th class="num">Count</th>
-              <th class="num">Share</th>
-            </tr>
-          </thead>
-          <tbody>
-            {{if not .Rows}}
-            <tr><td colspan="3" class="empty">No events recorded yet</td></tr>
-            {{else}}
-            {{range .Rows}}
-            <tr>
-              <td>
-                <span class="label">{{.Key}}</span>
-                <div class="bar"><div class="fill" style="width:{{printf "%.1f" .Percent}}%"></div></div>
-              </td>
-              <td class="num">{{.Count}}</td>
-              <td class="num">{{printf "%.1f" .Percent}}%</td>
-            </tr>
-            {{end}}
-            {{end}}
-          </tbody>
-        </table>
-      </section>
-      {{end}}
-    </div>
   </section>
   {{end}}
 </div>

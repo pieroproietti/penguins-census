@@ -14,6 +14,7 @@ import (
 	"embed"
 	"fmt"
 	"html/template"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -405,6 +406,13 @@ func locDisplayHTML(locDisplay string) string {
 	return fmt.Sprintf(`<div class="author-loc">%s</div>`, locDisplay)
 }
 
+type HTMLActiveFilterChip struct {
+	Key       string
+	Label     string
+	Value     string
+	RemoveURL string
+}
+
 type HTMLTableCard struct {
 	ID      string
 	Title   string
@@ -429,17 +437,27 @@ type HTMLAuthorSummaryItem struct {
 type HTMLArtisanSummaryItem = HTMLAuthorSummaryItem
 
 type HTMLRecentEventItem struct {
-	Date           string
-	Country        string
-	Distro         string
-	AuthorNickname string
-	AuthorURL      template.URL
-	Desktop        string
-	DisplayServer  string
-	EggsVersion    string
-	Clone          bool
-	Remaster       bool
-	Sysinstall     bool
+	Date                   string
+	Country                string
+	CountryFilterURL       string
+	CountryActive          bool
+	Distro                 string
+	DistroFilterURL        string
+	DistroActive           bool
+	AuthorNickname         string
+	AuthorURL              template.URL
+	Desktop                string
+	DesktopFilterURL       string
+	DesktopActive          bool
+	DisplayServer          string
+	DisplayServerFilterURL string
+	DisplayServerActive    bool
+	EggsVersion            string
+	VersionFilterURL       string
+	VersionActive          bool
+	Clone                  bool
+	Remaster               bool
+	Sysinstall             bool
 }
 
 type HTMLWeeklyTrendItem struct {
@@ -451,21 +469,19 @@ type HTMLWeeklyTrendItem struct {
 }
 
 type HTMLTopRemasterItem struct {
-	ShortID        string
-	Country        string
-	Distro         string
-	AuthorNickname string
-	AuthorURL      template.URL
-	Desktop        string
-	Installs       int
-}
-
-type HTMLRepoClientsView struct {
-	GeneratedAt    string
-	UniqueIPs      int
-	CensusMachines int
-	CompletedOps   int
-	Tables         []HTMLTableCard
+	ShortID          string
+	Country          string
+	CountryFilterURL string
+	CountryActive    bool
+	Distro           string
+	DistroFilterURL  string
+	DistroActive     bool
+	AuthorNickname   string
+	AuthorURL        template.URL
+	Desktop          string
+	DesktopFilterURL string
+	DesktopActive    bool
+	Installs         int
 }
 
 type HTMLSummaryView struct {
@@ -474,6 +490,10 @@ type HTMLSummaryView struct {
 	LatestDownloads    int
 	HasLatestDownloads bool
 	LatestReleaseURL   template.URL
+	TxtFormatURL       string
+	JSONFormatURL      string
+	ActiveFilters      []HTMLActiveFilterChip
+	ClearFiltersURL    string
 	TotalEvents       int
 	UniqueMachines    int
 	RemasterCount     int
@@ -488,7 +508,6 @@ type HTMLSummaryView struct {
 	RecentEvents      []HTMLRecentEventItem
 	RecentSysinstalls []HTMLRecentEventItem
 	RecentRemasters   []HTMLRecentEventItem
-	RepoClients       *HTMLRepoClientsView
 }
 
 type HTMLLiveDistroItem struct {
@@ -527,15 +546,160 @@ type HTMLCommunityView struct {
 	Artisans          []HTMLAuthorCard // Compatibility
 }
 
+func buildFilterQuery(f CensusFilter, extraFormat string) string {
+	type kv struct{ k, v string }
+	var pairs []kv
+	if f.Country != "" {
+		pairs = append(pairs, kv{"country", f.Country})
+	}
+	if f.Distro != "" {
+		pairs = append(pairs, kv{"distro", f.Distro})
+	}
+	if f.Desktop != "" {
+		pairs = append(pairs, kv{"desktop", f.Desktop})
+	}
+	if f.DisplayServer != "" {
+		pairs = append(pairs, kv{"display_server", f.DisplayServer})
+	}
+	if f.Version != "" {
+		pairs = append(pairs, kv{"version", f.Version})
+	}
+	if f.Init != "" {
+		pairs = append(pairs, kv{"init", f.Init})
+	}
+	if f.Virt != "" {
+		pairs = append(pairs, kv{"virt", f.Virt})
+	}
+	if f.Arch != "" {
+		pairs = append(pairs, kv{"arch", f.Arch})
+	}
+	if extraFormat != "" {
+		pairs = append(pairs, kv{"format", extraFormat})
+	}
+	if len(pairs) == 0 {
+		return "?"
+	}
+	parts := make([]string, 0, len(pairs))
+	for _, p := range pairs {
+		parts = append(parts, url.QueryEscape(p.k)+"="+url.QueryEscape(p.v))
+	}
+	return "?" + strings.Join(parts, "&")
+}
+
+func toggleFilterURL(base CensusFilter, field, val string) (string, bool) {
+	val = strings.TrimSpace(val)
+	if val == "" {
+		return "", false
+	}
+	next := base
+	active := false
+	switch field {
+	case "country":
+		if strings.EqualFold(base.Country, val) {
+			next.Country = ""
+			active = true
+		} else {
+			next.Country = val
+		}
+	case "distro":
+		if strings.EqualFold(base.Distro, val) {
+			next.Distro = ""
+			active = true
+		} else {
+			next.Distro = val
+		}
+	case "desktop":
+		if strings.EqualFold(base.Desktop, val) {
+			next.Desktop = ""
+			active = true
+		} else {
+			next.Desktop = val
+		}
+	case "display_server":
+		if strings.EqualFold(base.DisplayServer, val) {
+			next.DisplayServer = ""
+			active = true
+		} else {
+			next.DisplayServer = val
+		}
+	case "version":
+		if strings.EqualFold(base.Version, val) {
+			next.Version = ""
+			active = true
+		} else {
+			next.Version = val
+		}
+	case "init":
+		if strings.EqualFold(base.Init, val) {
+			next.Init = ""
+			active = true
+		} else {
+			next.Init = val
+		}
+	case "virt":
+		if strings.EqualFold(base.Virt, val) {
+			next.Virt = ""
+			active = true
+		} else {
+			next.Virt = val
+		}
+	case "arch":
+		if strings.EqualFold(base.Arch, val) {
+			next.Arch = ""
+			active = true
+		} else {
+			next.Arch = val
+		}
+	}
+	return buildFilterQuery(next, ""), active
+}
+
+func withRowFilters(rows []TableRow, base CensusFilter, field string) []TableRow {
+	for i := range rows {
+		rows[i].FilterURL, rows[i].Active = toggleFilterURL(base, field, rows[i].Key)
+	}
+	return rows
+}
+
+func buildActiveFilterChips(f CensusFilter) []HTMLActiveFilterChip {
+	var chips []HTMLActiveFilterChip
+	add := func(key, label, val string) {
+		if val == "" {
+			return
+		}
+		remURL, _ := toggleFilterURL(f, key, val)
+		chips = append(chips, HTMLActiveFilterChip{
+			Key:       key,
+			Label:     label,
+			Value:     val,
+			RemoveURL: remURL,
+		})
+	}
+	add("country", "Country", f.Country)
+	add("distro", "Distro", f.Distro)
+	add("desktop", "Desktop", f.Desktop)
+	add("display_server", "Display Server", f.DisplayServer)
+	add("version", "Version", f.Version)
+	add("init", "Init", f.Init)
+	add("virt", "Virt", f.Virt)
+	add("arch", "Arch", f.Arch)
+	return chips
+}
+
 func renderHTMLSummary(s CensusSummary) string {
+	var curFilter CensusFilter
+	if s.Filters != nil {
+		curFilter = *s.Filters
+	}
+
 	tables := []HTMLTableCard{
-		{ID: "country", Title: "Country", ColName: "Country", Rows: sortedRows(s.ByCountry, s.TotalEvents)},
-		{ID: "distro", Title: "Distro", ColName: "Distro", Rows: sortedRows(s.ByDistro, s.TotalEvents)},
-		{ID: "desktop", Title: "Desktop", ColName: "Desktop", Rows: sortedRows(s.ByDesktop, s.TotalEvents)},
-		{ID: "display-server", Title: "Display Server", ColName: "Display Server", Aliases: []string{"display_server"}, Rows: sortedRows(s.ByDisplayServer, s.TotalEvents)},
-		{ID: "init-system", Title: "Init System", ColName: "Init", Aliases: []string{"init"}, Rows: sortedRows(s.ByInit, s.TotalEvents)},
-		{ID: "virtualization", Title: "Virtualization", ColName: "Virt", Aliases: []string{"virt"}, Rows: sortedRows(s.ByVirt, s.TotalEvents)},
-		{ID: "arch", Title: "Arch", ColName: "Arch", Rows: sortedRows(s.ByArch, s.TotalEvents)},
+		{ID: "country", Title: "Country", ColName: "Country", Rows: withRowFilters(sortedRows(s.ByCountry, s.TotalEvents), curFilter, "country")},
+		{ID: "distro", Title: "Distro", ColName: "Distro", Rows: withRowFilters(sortedRows(s.ByDistro, s.TotalEvents), curFilter, "distro")},
+		{ID: "desktop", Title: "Desktop", ColName: "Desktop", Rows: withRowFilters(sortedRows(s.ByDesktop, s.TotalEvents), curFilter, "desktop")},
+		{ID: "display-server", Title: "Display Server", ColName: "Display Server", Aliases: []string{"display_server"}, Rows: withRowFilters(sortedRows(s.ByDisplayServer, s.TotalEvents), curFilter, "display_server")},
+		{ID: "init-system", Title: "Init System", ColName: "Init", Aliases: []string{"init"}, Rows: withRowFilters(sortedRows(s.ByInit, s.TotalEvents), curFilter, "init")},
+		{ID: "virtualization", Title: "Virtualization", ColName: "Virt", Aliases: []string{"virt"}, Rows: withRowFilters(sortedRows(s.ByVirt, s.TotalEvents), curFilter, "virt")},
+		{ID: "arch", Title: "Arch", ColName: "Arch", Rows: withRowFilters(sortedRows(s.ByArch, s.TotalEvents), curFilter, "arch")},
 	}
 
 	rawAuthors := s.Authors
@@ -617,18 +781,33 @@ func renderHTMLSummary(s CensusSummary) string {
 				}
 			}
 			date := formatTimeAgo(e.Date)
+			countryURL, countryActive := toggleFilterURL(curFilter, "country", e.Country)
+			distroURL, distroActive := toggleFilterURL(curFilter, "distro", e.Distro)
+			desktopURL, desktopActive := toggleFilterURL(curFilter, "desktop", e.Desktop)
+			dsURL, dsActive := toggleFilterURL(curFilter, "display_server", e.DisplayServer)
+			verURL, verActive := toggleFilterURL(curFilter, "version", e.EggsVersion)
 			items = append(items, HTMLRecentEventItem{
-				Date:           date,
-				Country:        e.Country,
-				Distro:         e.Distro,
-				AuthorNickname: authorNick,
-				AuthorURL:      template.URL(authorURL),
-				Desktop:        e.Desktop,
-				DisplayServer:  e.DisplayServer,
-				EggsVersion:    e.EggsVersion,
-				Clone:          e.Clone,
-				Remaster:       e.Remaster,
-				Sysinstall:     e.Sysinstall,
+				Date:                   date,
+				Country:                e.Country,
+				CountryFilterURL:       countryURL,
+				CountryActive:          countryActive,
+				Distro:                 e.Distro,
+				DistroFilterURL:        distroURL,
+				DistroActive:           distroActive,
+				AuthorNickname:         authorNick,
+				AuthorURL:              template.URL(authorURL),
+				Desktop:                e.Desktop,
+				DesktopFilterURL:       desktopURL,
+				DesktopActive:          desktopActive,
+				DisplayServer:          e.DisplayServer,
+				DisplayServerFilterURL: dsURL,
+				DisplayServerActive:    dsActive,
+				EggsVersion:            e.EggsVersion,
+				VersionFilterURL:       verURL,
+				VersionActive:          verActive,
+				Clone:                  e.Clone,
+				Remaster:               e.Remaster,
+				Sysinstall:             e.Sysinstall,
 			})
 		}
 		return items
@@ -644,21 +823,6 @@ func renderHTMLSummary(s CensusSummary) string {
 			} else if it.Remaster {
 				recentRemasters = append(recentRemasters, it)
 			}
-		}
-	}
-
-	var repoView *HTMLRepoClientsView
-	if s.RepoClients != nil && s.RepoClients.UniqueIPs > 0 {
-		totalOps := s.ByAction["remaster"] + s.ByAction["sysinstall"]
-		repoView = &HTMLRepoClientsView{
-			GeneratedAt:    s.RepoClients.GeneratedAt,
-			UniqueIPs:      s.RepoClients.UniqueIPs,
-			CensusMachines: s.UniqueMachines,
-			CompletedOps:   totalOps,
-			Tables: []HTMLTableCard{
-				{ID: "repo-families", Title: "Package Managers", ColName: "Family", Rows: sortedRows(s.RepoClients.ByFamily, s.RepoClients.UniqueIPs)},
-				{ID: "repo-countries", Title: "Repo Clients by Country", ColName: "Country", Rows: sortedRows(s.RepoClients.ByCountry, s.RepoClients.UniqueIPs)},
-			},
 		}
 	}
 
@@ -689,14 +853,23 @@ func renderHTMLSummary(s CensusSummary) string {
 				authorURL = "/api/community"
 			}
 		}
+		countryURL, countryActive := toggleFilterURL(curFilter, "country", tr.Country)
+		distroURL, distroActive := toggleFilterURL(curFilter, "distro", tr.Distro)
+		desktopURL, desktopActive := toggleFilterURL(curFilter, "desktop", tr.Desktop)
 		topRemasterItems = append(topRemasterItems, HTMLTopRemasterItem{
-			ShortID:        shortID,
-			Country:        tr.Country,
-			Distro:         tr.Distro,
-			AuthorNickname: authorNick,
-			AuthorURL:      template.URL(authorURL),
-			Desktop:        tr.Desktop,
-			Installs:       tr.Installs,
+			ShortID:          shortID,
+			Country:          tr.Country,
+			CountryFilterURL: countryURL,
+			CountryActive:    countryActive,
+			Distro:           tr.Distro,
+			DistroFilterURL:  distroURL,
+			DistroActive:     distroActive,
+			AuthorNickname:   authorNick,
+			AuthorURL:        template.URL(authorURL),
+			Desktop:          tr.Desktop,
+			DesktopFilterURL: desktopURL,
+			DesktopActive:    desktopActive,
+			Installs:         tr.Installs,
 		})
 	}
 
@@ -716,6 +889,10 @@ func renderHTMLSummary(s CensusSummary) string {
 		LatestDownloads:    latestDownloads,
 		HasLatestDownloads: hasLatestDownloads,
 		LatestReleaseURL:   template.URL(defaultGitHubLatestReleasePageURL),
+		TxtFormatURL:       buildFilterQuery(curFilter, "txt"),
+		JSONFormatURL:      buildFilterQuery(curFilter, "json"),
+		ActiveFilters:      buildActiveFilterChips(curFilter),
+		ClearFiltersURL:    "?",
 		TotalEvents:       s.TotalEvents,
 		UniqueMachines:    s.UniqueMachines,
 		RemasterCount:     s.ByAction["remaster"],
@@ -730,7 +907,6 @@ func renderHTMLSummary(s CensusSummary) string {
 		RecentEvents:      recentItems,
 		RecentSysinstalls: recentSysinstalls,
 		RecentRemasters:   recentRemasters,
-		RepoClients:       repoView,
 	}
 
 	var buf bytes.Buffer

@@ -48,9 +48,41 @@ func writeMarkdownTable(buf *bytes.Buffer, title, colName string, m map[string]i
 	buf.WriteString("\n")
 }
 
+func formatTextFilters(f CensusFilter) string {
+	var parts []string
+	if f.Country != "" {
+		parts = append(parts, "country="+f.Country)
+	}
+	if f.Distro != "" {
+		parts = append(parts, "distro="+f.Distro)
+	}
+	if f.Desktop != "" {
+		parts = append(parts, "desktop="+f.Desktop)
+	}
+	if f.DisplayServer != "" {
+		parts = append(parts, "display_server="+f.DisplayServer)
+	}
+	if f.Version != "" {
+		parts = append(parts, "version="+f.Version)
+	}
+	if f.Init != "" {
+		parts = append(parts, "init="+f.Init)
+	}
+	if f.Virt != "" {
+		parts = append(parts, "virt="+f.Virt)
+	}
+	if f.Arch != "" {
+		parts = append(parts, "arch="+f.Arch)
+	}
+	return strings.Join(parts, ", ")
+}
+
 func renderTextSummary(s CensusSummary) string {
 	var buf bytes.Buffer
 	buf.WriteString("# Penguins Eggs Census Report\n\n")
+	if s.Filters != nil && !s.Filters.IsEmpty() {
+		fmt.Fprintf(&buf, "- Active Filters:      %s\n", formatTextFilters(*s.Filters))
+	}
 	fmt.Fprintf(&buf, "- Total Events:        %d\n", s.TotalEvents)
 	fmt.Fprintf(&buf, "- Unique Machines:     %d\n", s.UniqueMachines)
 	fmt.Fprintf(&buf, "- Remasters/Clones:    %d/%d\n", s.ByAction["remaster"], s.RemasterClones)
@@ -85,25 +117,7 @@ func renderTextSummary(s CensusSummary) string {
 		writeMarkdownTopRemasters(&buf, s.TopRemasters)
 	}
 
-	if s.RepoClients != nil && s.RepoClients.UniqueIPs > 0 {
-		totalOps := s.ByAction["remaster"] + s.ByAction["sysinstall"]
-		writeMarkdownRepoClients(&buf, *s.RepoClients, s.UniqueMachines, totalOps)
-	}
-
 	return buf.String()
-}
-
-func writeMarkdownRepoClients(buf *bytes.Buffer, r RepoAnalysisSummary, censusMachines, completedOps int) {
-	fmt.Fprintf(buf, "### Unique IPs since 22 October 2026\n\n")
-	if r.GeneratedAt != "" {
-		fmt.Fprintf(buf, "- Updated:                 %s\n", r.GeneratedAt)
-	}
-	fmt.Fprintf(buf, "- Unique IPs:              %d\n", r.UniqueIPs)
-	fmt.Fprintf(buf, "- Census Active Machines:  %d\n", censusMachines)
-	fmt.Fprintf(buf, "- Completed Operations:    %d\n\n", completedOps)
-
-	writeMarkdownTable(buf, "Package Managers", "Family", r.ByFamily, r.UniqueIPs)
-	writeMarkdownTable(buf, "Repo Clients by Country", "Country", r.ByCountry, r.UniqueIPs)
 }
 
 func writeMarkdownWeeklyGrowth(buf *bytes.Buffer, list []WeeklyTrendItem) {

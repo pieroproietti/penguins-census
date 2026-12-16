@@ -167,24 +167,30 @@ type TopRemasterItem struct {
 	Installs       int    `json:"installs"`
 }
 
-type RepoClientStats struct {
-	Hits       int
-	Families   map[string]bool
-	HasIndex   bool
-	HasPackage bool
+type CensusFilter struct {
+	Country       string `json:"country,omitempty"`
+	Distro        string `json:"distro,omitempty"`
+	Desktop       string `json:"desktop,omitempty"`
+	DisplayServer string `json:"display_server,omitempty"`
+	Version       string `json:"version,omitempty"`
+	Init          string `json:"init,omitempty"`
+	Virt          string `json:"virt,omitempty"`
+	Arch          string `json:"arch,omitempty"`
 }
 
-type RepoAnalysisSummary struct {
-	GeneratedAt   string         `json:"generated_at,omitempty"`
-	TotalLogLines int            `json:"total_log_lines"`
-	ValidHits     int            `json:"valid_hits"`
-	IgnoredBots   int            `json:"ignored_bots"`
-	UniqueIPs     int            `json:"unique_ips"`
-	ByFamily      map[string]int `json:"by_family"`
-	ByCountry     map[string]int `json:"by_country"`
+func (f CensusFilter) IsEmpty() bool {
+	return f.Country == "" &&
+		f.Distro == "" &&
+		f.Desktop == "" &&
+		f.DisplayServer == "" &&
+		f.Version == "" &&
+		f.Init == "" &&
+		f.Virt == "" &&
+		f.Arch == ""
 }
 
 type CensusSummary struct {
+	Filters            *CensusFilter        `json:"filters,omitempty"`
 	LatestVersion      string               `json:"latest_version,omitempty"`
 	LatestDownloads    int                  `json:"latest_downloads,omitempty"`
 	HasLatestDownloads bool                 `json:"-"`
@@ -205,7 +211,6 @@ type CensusSummary struct {
 	TopRemasters      []TopRemasterItem    `json:"top_remasters,omitempty"`
 	Authors           []AuthorProfile      `json:"authors,omitempty"`
 	Artisans          []AuthorProfile      `json:"artisans,omitempty"` // Compatibility alias
-	RepoClients       *RepoAnalysisSummary `json:"repo_clients,omitempty"`
 	ByAction          map[string]int       `json:"by_action"`
 	ByDistro          map[string]int       `json:"by_distro"`
 	ByArch            map[string]int       `json:"by_arch"`
@@ -218,9 +223,11 @@ type CensusSummary struct {
 }
 
 type TableRow struct {
-	Key     string
-	Count   int
-	Percent float64
+	Key       string
+	Count     int
+	Percent   float64
+	FilterURL string
+	Active    bool
 }
 
 type mmdbCountryRecord struct {

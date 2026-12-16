@@ -60,25 +60,7 @@ func main() {
 	top := flag.Bool("top", false, "Print top 10 unique sysinstall rankings and exit")
 	report := flag.Bool("report", false, "Print full census markdown report to terminal and exit")
 	issueToken := flag.String("issue-token", "", "Generate or rotate author token for <author-id> and print to stdout")
-	analyzeAccess := flag.String("analyze-access", "", "Path to Apache access log (or '-' for stdin) to estimate active repo machines and exit")
-	saveFlag := flag.Bool("save", false, "When used with -analyze-access, save results to repo-clients.json in census data directory")
-	outPath := flag.String("out", "", "Custom path to save repo analysis JSON")
 	flag.Parse()
-
-	if *analyzeAccess != "" {
-		paths := append([]string{*analyzeAccess}, flag.Args()...)
-		savePath := *outPath
-		if savePath == "" && *saveFlag {
-			savePath = filepath.Join(filepath.Dir(*dataPath), "repo-clients.json")
-			if fi, err := os.Stat(*dataPath); err == nil && fi.IsDir() {
-				savePath = filepath.Join(*dataPath, "repo-clients.json")
-			}
-		}
-		if err := runAnalyzeAccessLogs(paths, *mmdbPath, *dataPath, savePath); err != nil {
-			log.Fatalf("failed to analyze access logs: %v", err)
-		}
-		return
-	}
 
 	if *reset {
 		if err := resetCensusData(*dataPath); err != nil {

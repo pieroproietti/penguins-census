@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -143,11 +144,12 @@ func TestCensusFormatsAndFallbacks(t *testing.T) {
 			body := wHTML.Body.String()
 			for _, expected := range []string{
 				"<!DOCTYPE html>",
-				"Penguins Eggs Worldwide Usage",
+				"Penguins eggs Census",
+				`href="https://penguins-eggs.net/api/census"`,
 				"Since 22 October 2026",
 				"https://penguins-eggs.net",
 				"Home",
-				"🐧 Authors",
+				"🐧 Isos",
 				"Plain Text / Markdown",
 				"Raw JSON",
 				"Total Events",
@@ -182,6 +184,9 @@ func TestCensusFormatsAndFallbacks(t *testing.T) {
 			}
 			if strings.Contains(body, `id="version"`) || strings.Contains(body, `id="eggs-version"`) {
 				t.Errorf("expected HTML dashboard to not display Version table")
+			}
+			if strings.Contains(body, `id="unique-ips"`) || strings.Contains(body, "Unique IPs") {
+				t.Errorf("expected HTML dashboard to not display Unique IPs section")
 			}
 
 			// Verify recent-remasters appears before recent-sysinstalls
@@ -422,7 +427,7 @@ func TestRenderViewsEmptySummary(t *testing.T) {
 	}
 
 	html := renderHTMLSummary(s)
-	if !strings.Contains(html, "<!DOCTYPE html>") || !strings.Contains(html, "Penguins Eggs Worldwide Usage") {
+	if !strings.Contains(html, "<!DOCTYPE html>") || !strings.Contains(html, "Penguins eggs Census") {
 		t.Errorf("expected html header in empty html summary")
 	}
 
@@ -565,5 +570,114 @@ func TestFormatTimeAgo(t *testing.T) {
 	}
 	if got := formatTimeAgo(now.Add(-48 * time.Hour).Format("2006-01-02 15:04:05")); got != "2d ago" {
 		t.Errorf("expected '2d ago', got %q", got)
+	}
+}
+
+func TestInteractiveCensusFiltering(t *testing.T) {
+	tmpDir := t.TempDir()
+	dataFile := filepath.Join(tmpDir, "census.jsonl")
+
+	records := []string{
+		`{"timestamp":"2026-12-10T10:00:00Z","country":"IT","uuid":"m-it-1","eggs_version":"26.12.1","action":"remaster","distro":{"id":"debian"},"system":{"arch":"amd64","desktop":"xfce","display_server":"x11","virt":"kvm","init":"systemd"},"options":{"clone":true}}`,
+		`{"timestamp":"2026-12-11T10:00:00Z","country":"IT","uuid":"m-it-2","eggs_version":"26.12.9","action":"sysinstall","distro":{"id":"ubuntu"},"system":{"arch":"amd64","desktop":"","display_server":"","virt":"none","init":"systemd"}}`,
+		`{"timestamp":"2026-12-12T10:00:00Z","country":"DE","uuid":"m-de-1","eggs_version":"26.12.9","action":"remaster","distro":{"id":"arch"},"system":{"arch":"amd64","desktop":"kde","display_server":"wayland","virt":"kvm","init":"systemd"}}`,
+		`{"timestamp":"2026-12-13T10:00:00Z","country":"US","uuid":"m-us-1","eggs_version":"26.11.26","action":"sysinstall","distro":{"id":"debian"},"system":{"arch":"arm64","desktop":"xfce","display_server":"x11","virt":"qemu","init":"openrc"}}`,
+	}
+	if err := os.WriteFile(dataFile, []byte(strings.Join(records, "\n")+"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := NewCensusServer(dataFile, "")
+	defer srv.Close()
+	srv.SetCachedLatestVersion("v26.12.9")
+
+	// 1. Unfiltered HTML should have clickable links for Country, Distro, Desktop, Display Server, Version and no active filter bar
+	reqAll := httptest.NewRequest(http.MethodGet, "/api/census?format=html", nil)
+	wAll := httptest.NewRecorder()
+	srv.ServeHTTP(wAll, reqAll)
+	if wAll.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", wAll.Code)
+	}
+	allHTML := wAll.Body.String()
+	if strings.Contains(allHTML, `id="active-filters"`) {
+		t.Errorf("expected no active-filters bar when unfiltered")
+	}
+	for _, link := range []string{
+		`href="?country=IT"`,
+		`href="?distro=debian"`,
+		`href="?desktop=xfce"`,
+		`href="?display_server=x11"`,
+		`href="?version=26.12.9"`,
+		`href="?desktop=headless%2Fcli"`,
+	} {
+		if !strings.Contains(allHTML, link) {
+			t.Errorf("expected unfiltered HTML to contain clickable filter link %s", link)
+		}
+	}
+
+	// 2. Filter by Country=IT in HTML: verify drill-down links, active chip, and filtered counts
+	reqIT := httptest.NewRequest(http.MethodGet, "/api/census?country=IT&format=html", nil)
+	wIT := httptest.NewRecorder()
+	srv.ServeHTTP(wIT, reqIT)
+	itHTML := wIT.Body.String()
+	for _, expected := range []string{
+		`id="active-filters"`,
+		`Country: <strong>IT</strong>`,
+		`Reset filters`,
+		`href="?country=IT&amp;distro=debian"`,
+		`href="?country=IT&amp;format=txt"`,
+		`href="?country=IT&amp;format=json"`,
+	} {
+		if !strings.Contains(itHTML, expected) {
+			t.Errorf("expected filtered IT HTML to contain %q, got:\n%s", expected, itHTML)
+		}
+	}
+	if strings.Contains(itHTML, `>arch<`) || strings.Contains(itHTML, `>DE<`) {
+		t.Errorf("expected non-IT records (DE/arch) to be excluded from IT HTML view")
+	}
+
+	// 3. Combined filters: country=IT & desktop=headless/cli in JSON
+	reqComboJSON := httptest.NewRequest(http.MethodGet, "/api/census?country=it&desktop=headless%2Fcli&format=json", nil)
+	wComboJSON := httptest.NewRecorder()
+	srv.ServeHTTP(wComboJSON, reqComboJSON)
+	var comboSum CensusSummary
+	if err := json.Unmarshal(wComboJSON.Body.Bytes(), &comboSum); err != nil {
+		t.Fatalf("failed to decode JSON: %v", err)
+	}
+	if comboSum.TotalEvents != 1 || comboSum.UniqueMachines != 1 {
+		t.Errorf("expected 1 event and 1 machine for IT+headless/cli, got events=%d machines=%d", comboSum.TotalEvents, comboSum.UniqueMachines)
+	}
+	if comboSum.ByDistro["ubuntu"] != 1 || len(comboSum.ByDistro) != 1 {
+		t.Errorf("expected only ubuntu=1 in ByDistro, got %+v", comboSum.ByDistro)
+	}
+	if comboSum.Filters == nil || comboSum.Filters.Country != "it" || comboSum.Filters.Desktop != "headless/cli" {
+		t.Errorf("unexpected Filters in JSON summary: %+v", comboSum.Filters)
+	}
+
+	// 4. Filter by Version=26.12.9 in plain text / markdown
+	reqVerTxt := httptest.NewRequest(http.MethodGet, "/api/census?version=26.12.9&format=txt", nil)
+	wVerTxt := httptest.NewRecorder()
+	srv.ServeHTTP(wVerTxt, reqVerTxt)
+	verTxt := wVerTxt.Body.String()
+	for _, expected := range []string{
+		"- Active Filters:      version=26.12.9",
+		"- Total Events:        2",
+		"- Unique Machines:     2",
+	} {
+		if !strings.Contains(verTxt, expected) {
+			t.Errorf("expected filtered text summary to contain %q, got:\n%s", expected, verTxt)
+		}
+	}
+
+	// 5. Filter by Display Server = wayland
+	reqDS := httptest.NewRequest(http.MethodGet, "/api/census?display_server=wayland&format=json", nil)
+	wDS := httptest.NewRecorder()
+	srv.ServeHTTP(wDS, reqDS)
+	var dsSum CensusSummary
+	if err := json.Unmarshal(wDS.Body.Bytes(), &dsSum); err != nil {
+		t.Fatalf("failed to decode JSON: %v", err)
+	}
+	if dsSum.TotalEvents != 1 || dsSum.ByCountry["DE"] != 1 {
+		t.Errorf("expected 1 DE event for display_server=wayland, got %+v", dsSum)
 	}
 }

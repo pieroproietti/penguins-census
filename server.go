@@ -752,9 +752,34 @@ func (s *CensusServer) handleCommunityMe(w http.ResponseWriter, r *http.Request)
 }
 
 
+func firstNonEmptyTrimmed(vals ...string) string {
+	for _, v := range vals {
+		if t := strings.TrimSpace(v); t != "" {
+			return t
+		}
+	}
+	return ""
+}
+
+func parseCensusFilter(r *http.Request) CensusFilter {
+	q := r.URL.Query()
+	return CensusFilter{
+		Country:       strings.TrimSpace(q.Get("country")),
+		Distro:        strings.TrimSpace(q.Get("distro")),
+		Desktop:       strings.TrimSpace(q.Get("desktop")),
+		DisplayServer: firstNonEmptyTrimmed(q.Get("display_server"), q.Get("display-server"), q.Get("display")),
+		Version:       firstNonEmptyTrimmed(q.Get("version"), q.Get("eggs_version"), q.Get("eggs-version")),
+		Init:          firstNonEmptyTrimmed(q.Get("init"), q.Get("init_system"), q.Get("init-system")),
+		Virt:          firstNonEmptyTrimmed(q.Get("virt"), q.Get("virtualization")),
+		Arch:          strings.TrimSpace(q.Get("arch")),
+	}
+}
+
 func (s *CensusServer) handleGet(w http.ResponseWriter, r *http.Request) {
+	filter := parseCensusFilter(r)
+
 	s.mu.Lock()
-	summary, err := loadCensusSummary(s.dataPath, s.getCommunityDir(), s.gravatarClient)
+	summary, err := loadCensusSummary(s.dataPath, s.getCommunityDir(), s.gravatarClient, filter)
 	rClient := s.releaseClient
 	s.mu.Unlock()
 

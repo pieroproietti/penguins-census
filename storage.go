@@ -777,9 +777,78 @@ func loadEnrichedArtisans(dataPath, commDir string, gClients ...*GravatarClient)
 	return loadEnrichedAuthors(dataPath, commDir, gClients...)
 }
 
+func recordCountry(r CensusRecord) string {
+	c := strings.TrimSpace(r.Country)
+	if c == "" {
+		return "XX"
+	}
+	return c
+}
+
+func recordDistro(r CensusRecord) string {
+	d := strings.TrimSpace(r.Distro.ID)
+	if d == "" {
+		return "unknown"
+	}
+	return d
+}
+
+func recordDesktop(r CensusRecord) string {
+	d := strings.TrimSpace(r.System.Desktop)
+	if d == "" {
+		return "headless/cli"
+	}
+	return d
+}
+
+func recordDisplayServer(r CensusRecord) string {
+	d := strings.TrimSpace(r.System.DisplayServer)
+	if d == "" {
+		return "headless/cli"
+	}
+	return d
+}
+
+func recordVirt(r CensusRecord) string {
+	v := strings.TrimSpace(r.System.Virt)
+	if v == "" || v == "none" || v == "physical/none" {
+		return "bare-metal"
+	}
+	return v
+}
+
+func (f CensusFilter) Matches(rec CensusRecord) bool {
+	if f.Country != "" && !strings.EqualFold(recordCountry(rec), f.Country) {
+		return false
+	}
+	if f.Distro != "" && !strings.EqualFold(recordDistro(rec), f.Distro) {
+		return false
+	}
+	if f.Desktop != "" && !strings.EqualFold(recordDesktop(rec), f.Desktop) {
+		return false
+	}
+	if f.DisplayServer != "" && !strings.EqualFold(recordDisplayServer(rec), f.DisplayServer) {
+		return false
+	}
+	if f.Version != "" && !strings.EqualFold(strings.TrimSpace(rec.EggsVersion), f.Version) {
+		return false
+	}
+	if f.Init != "" && !strings.EqualFold(strings.TrimSpace(rec.System.Init), f.Init) {
+		return false
+	}
+	if f.Virt != "" && !strings.EqualFold(recordVirt(rec), f.Virt) {
+		return false
+	}
+	if f.Arch != "" && !strings.EqualFold(strings.TrimSpace(rec.System.Arch), f.Arch) {
+		return false
+	}
+	return true
+}
+
 func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, error) {
 	var commDir string
 	var gClient *GravatarClient
+	var filter CensusFilter
 	for _, opt := range opts {
 		switch v := opt.(type) {
 		case string:
@@ -788,6 +857,12 @@ func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, err
 			}
 		case *GravatarClient:
 			gClient = v
+		case CensusFilter:
+			filter = v
+		case *CensusFilter:
+			if v != nil {
+				filter = *v
+			}
 		}
 	}
 	if commDir == "" {
@@ -898,15 +973,27 @@ func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, err
 		return w
 	}
 
-	// Pass 1: Build direct machines & parent lineage
+	allByVersion := make(map[string]int)
+	if !filter.IsEmpty() {
+		fCopy := filter
+		summary.Filters = &fCopy
+	}
+
+	// Pass 1: Build direct machines, parent lineage & global remaster/version lookup
 	_ = forEachLogLine(dataPath, func(line []byte) {
 		var rec CensusRecord
 		if err := json.Unmarshal(line, &rec); err != nil {
 			return
 		}
+		if rec.EggsVersion != "" {
+			allByVersion[rec.EggsVersion]++
+		}
 		uuid := strings.TrimSpace(rec.UUID)
 		if uuid == "" {
 			return
+		}
+		if rec.Action == "remaster" {
+			remasterByUUID[uuid] = rec
 		}
 		authorID := strings.TrimSpace(rec.AuthorID)
 		if authorID == "" {
@@ -927,6 +1014,9 @@ func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, err
 	err := forEachLogLine(dataPath, func(line []byte) {
 		var rec CensusRecord
 		if err := json.Unmarshal(line, &rec); err != nil {
+			return
+		}
+		if !filter.Matches(rec) {
 			return
 		}
 		lastRecords = append(lastRecords, rec)
@@ -1086,7 +1176,7 @@ func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, err
 	summary.TotalDistros = len(summary.ByDistro)
 	summary.CountryCount = summary.TotalCountries
 	summary.DistroCount = summary.TotalDistros
-	summary.LatestVersion = latestReleaseFromVersions(summary.ByVersion)
+	summary.LatestVersion = latestReleaseFromVersions(allByVersion)
 
 	// Aggregate unique sysinstall installations
 	type groupKey struct {
@@ -1265,14 +1355,6 @@ func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, err
 			remList = remList[:10]
 		}
 		summary.TopRemasters = remList
-	}
-
-	repoStatsPath := filepath.Join(filepath.Dir(dataPath), "repo-clients.json")
-	if fi, err := os.Stat(dataPath); err == nil && fi.IsDir() {
-		repoStatsPath = filepath.Join(dataPath, "repo-clients.json")
-	}
-	if rStats, err := loadRepoAnalysisSummary(repoStatsPath); err == nil {
-		summary.RepoClients = rStats
 	}
 
 	if commDir != "" {

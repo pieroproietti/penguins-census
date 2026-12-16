@@ -801,10 +801,7 @@ func TestCommunityCrossReferenceWithCensus(t *testing.T) {
 	}
 	censusHTML := wCensus.Body.String()
 
-	// Verify header link to /api/community exists and community-artisans table is not in census HTML
-	if !strings.Contains(censusHTML, `/api/community`) {
-		t.Errorf("expected census HTML to link to /api/community")
-	}
+	// Verify community-artisans table is not in census HTML
 	if strings.Contains(censusHTML, `id="community-artisans"`) {
 		t.Errorf("expected census HTML to not have panel id=\"community-artisans\"")
 	}
