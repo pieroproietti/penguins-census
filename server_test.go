@@ -605,9 +605,6 @@ func TestCommunityCrossReferenceWithCensus(t *testing.T) {
 		t.Fatalf("failed to create commDir: %v", err)
 	}
 
-	srv := NewCensusServer(dataFile, "")
-	srv.SetCommunityDir(commDir)
-
 	uuid1 := "11111111-1111-1111-1111-111111111111"
 	uuid2 := "22222222-2222-2222-2222-222222222222"
 	uuidDisabled := "44444444-4444-4444-4444-444444444444"
@@ -636,6 +633,10 @@ func TestCommunityCrossReferenceWithCensus(t *testing.T) {
 	if err := os.WriteFile(dataFile, []byte(censusContent), 0644); err != nil {
 		t.Fatalf("failed to write census.jsonl: %v", err)
 	}
+
+	srv := NewCensusServer(dataFile, "")
+	defer srv.Close()
+	srv.SetCommunityDir(commDir)
 
 	// Record census.jsonl size & content to verify privacy: file must NEVER be modified
 	originalCensusBytes, err := os.ReadFile(dataFile)

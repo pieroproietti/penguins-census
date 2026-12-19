@@ -18,6 +18,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -160,7 +161,11 @@ func (s *CensusServer) saveCommunityProfile(profile CommunityProfile) error {
 	if err := os.WriteFile(tmpFile, data, 0640); err != nil {
 		return err
 	}
-	return os.Rename(tmpFile, target)
+	if err := os.Rename(tmpFile, target); err != nil {
+		return err
+	}
+	s.refreshCommunityCache()
+	return nil
 }
 
 func (s *CensusServer) claimUUIDForAuthor(authorID string, uuid string) error {
@@ -290,6 +295,7 @@ func (s *CensusServer) deleteCommunityProfile(authorID string) error {
 	target := filepath.Join(dir, fmt.Sprintf("%s.json", authorID))
 	err := os.Remove(target)
 	if err == nil {
+		s.refreshCommunityCache()
 		return nil
 	}
 
@@ -310,13 +316,21 @@ func (s *CensusServer) deleteCommunityProfile(authorID string) error {
 		var p CommunityProfile
 		if errUnmarshal := json.Unmarshal(data, &p); errUnmarshal == nil {
 			if strings.EqualFold(p.GetID(), authorID) {
-				return os.Remove(path)
+				if rmErr := os.Remove(path); rmErr != nil {
+					return rmErr
+				}
+				s.refreshCommunityCache()
+				return nil
 			}
 		}
 	}
 	return err
 }
 
+const (
+	scannerInitialBufSize = 64 * 1024
+	scannerMaxLineSize    = 2 * 1024 * 1024 // 2 MB max per JSONL line
+)
 
 func (s *CensusServer) appendLine(line []byte) error {
 	target := s.dataPath
@@ -334,10 +348,21 @@ func (s *CensusServer) appendLine(line []byte) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
 
-	_, err = f.Write(line)
-	return err
+	n, err := f.Write(line)
+	if err != nil {
+		_ = f.Close()
+		return err
+	}
+	if n != len(line) {
+		_ = f.Close()
+		return io.ErrShortWrite
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 func forEachLogLine(dataPath string, handleLine func(line []byte)) error {
@@ -377,8 +402,8 @@ func scanSingleLogFile(filePath string, handleLine func(line []byte)) error {
 	defer f.Close()
 
 	scanner := bufio.NewScanner(f)
-	buf := make([]byte, 64*1024)
-	scanner.Buffer(buf, 1024*1024)
+	buf := make([]byte, scannerInitialBufSize)
+	scanner.Buffer(buf, scannerMaxLineSize)
 
 	for scanner.Scan() {
 		line := bytes.TrimSpace(scanner.Bytes())
@@ -507,7 +532,167 @@ func resolveArtisan(rec CensusRecord, directMachines map[string]map[string]bool,
 
 var defaultGravatarClient = NewGravatarClient(6 * time.Hour)
 
-func enrichAuthors(dataPath string, profiles []CommunityProfile, gClients ...*GravatarClient) []AuthorProfile {
+type indexedCensusRecord struct {
+	rec               CensusRecord
+	uuid              string
+	parentID          string
+	authorID          string
+	countryNorm       string
+	distroNorm        string
+	desktopNorm       string
+	displayServerNorm string
+	virtNorm          string
+	archTrim          string
+	initTrim          string
+	versionTrim       string
+	parsedTS          time.Time
+	hasTS             bool
+	dayUTC            string
+	weekStart         string
+	weekEnd           string
+}
+
+func parseTimestampUTC(ts string) (time.Time, bool) {
+	ts = strings.TrimSpace(ts)
+	if ts == "" {
+		return time.Time{}, false
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04:05", "2006-01-02"} {
+		if t, err := time.Parse(layout, ts); err == nil {
+			return t.UTC(), true
+		}
+	}
+	return time.Time{}, false
+}
+
+func weekBoundsUTC(t time.Time) (string, string) {
+	offset := (int(t.Weekday()) + 6) % 7 // Monday = 0
+	mon := time.Date(t.Year(), t.Month(), t.Day()-offset, 0, 0, 0, 0, time.UTC)
+	sun := mon.AddDate(0, 0, 6)
+	return mon.Format("2006-01-02"), sun.Format("2006-01-02")
+}
+
+func newIndexedCensusRecord(rec CensusRecord) indexedCensusRecord {
+	authorID := strings.TrimSpace(rec.AuthorID)
+	if authorID == "" {
+		authorID = strings.TrimSpace(rec.ArtisanID)
+	}
+	ts, hasTS := parseTimestampUTC(rec.Timestamp)
+	var dayStr, ws, we string
+	if hasTS {
+		dayStr = ts.Format("2006-01-02")
+		ws, we = weekBoundsUTC(ts)
+	}
+	return indexedCensusRecord{
+		rec:               rec,
+		uuid:              strings.TrimSpace(rec.UUID),
+		parentID:          strings.TrimSpace(rec.ParentID),
+		authorID:          authorID,
+		countryNorm:       recordCountry(rec),
+		distroNorm:        recordDistro(rec),
+		desktopNorm:       recordDesktop(rec),
+		displayServerNorm: recordDisplayServer(rec),
+		virtNorm:          recordVirt(rec),
+		archTrim:          strings.TrimSpace(rec.System.Arch),
+		initTrim:          strings.TrimSpace(rec.System.Init),
+		versionTrim:       strings.TrimSpace(rec.EggsVersion),
+		parsedTS:          ts,
+		hasTS:             hasTS,
+		dayUTC:            dayStr,
+		weekStart:         ws,
+		weekEnd:           we,
+	}
+}
+
+func loadIndexedRecordsFromDisk(dataPath string) ([]indexedCensusRecord, time.Time, error) {
+	now := time.Now().UTC()
+	if dataPath == "" {
+		return nil, now, nil
+	}
+	info, err := os.Stat(dataPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, now, nil
+		}
+		return nil, now, err
+	}
+	lastMod := info.ModTime().UTC()
+	if info.IsDir() {
+		if entries, readErr := os.ReadDir(dataPath); readErr == nil {
+			for _, e := range entries {
+				if e.IsDir() {
+					continue
+				}
+				if fi, statErr := e.Info(); statErr == nil && fi.ModTime().After(lastMod) {
+					lastMod = fi.ModTime().UTC()
+				}
+			}
+		}
+	}
+
+	// Pre-size capacity roughly (~300 bytes/record) to reduce slice reallocations at startup.
+	estCap := 64
+	if !info.IsDir() && info.Size() > 0 {
+		if approx := int(info.Size()/280) + 16; approx > estCap {
+			estCap = approx
+		}
+	}
+	records := make([]indexedCensusRecord, 0, estCap)
+	err = forEachLogLine(dataPath, func(line []byte) {
+		var rec CensusRecord
+		if unmarshalErr := json.Unmarshal(line, &rec); unmarshalErr != nil {
+			return
+		}
+		records = append(records, newIndexedCensusRecord(rec))
+	})
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, now, nil
+		}
+		return nil, lastMod, err
+	}
+	return records, lastMod, nil
+}
+
+func loadActiveCommunityProfilesFromDisk(commDir string) ([]CommunityProfile, error) {
+	if commDir == "" {
+		return []CommunityProfile{}, nil
+	}
+	entries, err := os.ReadDir(commDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return []CommunityProfile{}, nil
+		}
+		return nil, err
+	}
+	profiles := make([]CommunityProfile, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") || strings.HasSuffix(entry.Name(), ".tmp") {
+			continue
+		}
+		data, readErr := os.ReadFile(filepath.Join(commDir, entry.Name()))
+		if readErr != nil {
+			continue
+		}
+		var p CommunityProfile
+		if unmarshalErr := json.Unmarshal(data, &p); unmarshalErr != nil {
+			continue
+		}
+		if p.AuthorID == "" {
+			p.AuthorID = strings.TrimSuffix(entry.Name(), ".json")
+		}
+		if p.ClaimedUUIDs == nil {
+			p.ClaimedUUIDs = []string{}
+		}
+		if p.GetID() == "" || !isCommunityProfileEnabled(p) {
+			continue
+		}
+		profiles = append(profiles, p)
+	}
+	return profiles, nil
+}
+
+func enrichAuthorsFromIndexedRecords(records []indexedCensusRecord, profiles []CommunityProfile, gClients ...*GravatarClient) []AuthorProfile {
 	if len(profiles) == 0 {
 		return []AuthorProfile{}
 	}
@@ -529,47 +714,33 @@ func enrichAuthors(dataPath string, profiles []CommunityProfile, gClients ...*Gr
 			profile:        p,
 			liveDistrosMap: make(map[string]*AuthorLiveSummary),
 		}
-		directMachines[id] = make(map[string]bool)
+		directMachines[id] = make(map[string]bool, len(p.ClaimedUUIDs))
 		for _, u := range p.ClaimedUUIDs {
 			directMachines[id][u] = true
 		}
 	}
 
-	if dataPath != "" {
-		// Pass 1: Build direct machines & parent lineage
-		_ = forEachLogLine(dataPath, func(line []byte) {
-			var rec CensusRecord
-			if err := json.Unmarshal(line, &rec); err != nil {
-				return
+	if len(records) > 0 {
+		// Pass 1: Build direct machines & parent lineage in memory
+		for i := range records {
+			ir := &records[i]
+			if ir.uuid == "" {
+				continue
 			}
-			uuid := strings.TrimSpace(rec.UUID)
-			if uuid == "" {
-				return
-			}
-
-			// Direct authenticated author
-			authorID := strings.TrimSpace(rec.AuthorID)
-			if authorID == "" {
-				authorID = strings.TrimSpace(rec.ArtisanID)
-			}
-			if authorID != "" {
-				if _, ok := activeMap[authorID]; ok {
-					directMachines[authorID][uuid] = true
+			if ir.authorID != "" {
+				if _, ok := activeMap[ir.authorID]; ok {
+					directMachines[ir.authorID][ir.uuid] = true
 				}
 			}
-
-			parentID := strings.TrimSpace(rec.ParentID)
-			if parentID != "" {
-				parentMap[uuid] = parentID
+			if ir.parentID != "" {
+				parentMap[ir.uuid] = ir.parentID
 			}
-		})
+		}
 
-		// Pass 2: Aggregate stats & lineage
-		_ = forEachLogLine(dataPath, func(line []byte) {
-			var rec CensusRecord
-			if err := json.Unmarshal(line, &rec); err != nil {
-				return
-			}
+		// Pass 2: Aggregate stats & lineage in memory
+		for i := range records {
+			ir := &records[i]
+			rec := ir.rec
 
 			directAuthor, derivedAuthor := resolveAuthor(rec, directMachines, parentMap, activeMap)
 
@@ -581,8 +752,7 @@ func enrichAuthors(dataPath string, profiles []CommunityProfile, gClients ...*Gr
 				if rec.Action == "remaster" {
 					col.remasterCount++
 
-					// Update LatestRemaster
-					tRec := parseFlexibleTimestamp(rec.Timestamp)
+					tRec := ir.parsedTS
 					tOld := parseFlexibleTimestamp(col.lastRemasterAt)
 					isNewer := false
 					if col.lastRemasterAt == "" {
@@ -608,7 +778,6 @@ func enrichAuthors(dataPath string, profiles []CommunityProfile, gClients ...*Gr
 						}
 					}
 
-					// Update LiveDistros catalog
 					distroName := strings.TrimSpace(rec.Distro.ID)
 					if distroName == "" {
 						distroName = "linux"
@@ -617,17 +786,13 @@ func enrichAuthors(dataPath string, profiles []CommunityProfile, gClients ...*Gr
 					if version == "" {
 						version = strings.TrimSpace(rec.Distro.Codename)
 					}
-					desktop := strings.TrimSpace(rec.System.Desktop)
-					if desktop == "" {
-						desktop = "headless/cli"
-					}
-					arch := strings.TrimSpace(rec.System.Arch)
+					desktop := ir.desktopNorm
+					arch := ir.archTrim
 					key := fmt.Sprintf("%s|%s|%s|%s", distroName, version, desktop, arch)
 					if existing, exists := col.liveDistrosMap[key]; exists {
 						existing.Count++
-						tRec := parseFlexibleTimestamp(rec.Timestamp)
-						tOld := parseFlexibleTimestamp(existing.LastSeen)
-						if existing.LastSeen == "" || tRec.After(tOld) || rec.Timestamp >= existing.LastSeen {
+						tOldSeen := parseFlexibleTimestamp(existing.LastSeen)
+						if existing.LastSeen == "" || (!tRec.IsZero() && tRec.After(tOldSeen)) || rec.Timestamp >= existing.LastSeen {
 							existing.LastSeen = rec.Timestamp
 						}
 					} else {
@@ -643,12 +808,11 @@ func enrichAuthors(dataPath string, profiles []CommunityProfile, gClients ...*Gr
 				}
 			}
 
-			// Derived sysinstall installs via ParentID
 			if rec.Action == "sysinstall" && derivedAuthor != "" {
 				col := collectors[derivedAuthor]
 				col.installsCount++
 			}
-		})
+		}
 	}
 
 	authors := make([]AuthorProfile, 0, len(collectors))
@@ -703,17 +867,36 @@ func enrichAuthors(dataPath string, profiles []CommunityProfile, gClients ...*Gr
 	return authors
 }
 
+func enrichAuthors(dataPath string, profiles []CommunityProfile, gClients ...*GravatarClient) []AuthorProfile {
+	if len(profiles) == 0 {
+		return []AuthorProfile{}
+	}
+	var records []indexedCensusRecord
+	if dataPath != "" {
+		records, _, _ = loadIndexedRecordsFromDisk(dataPath)
+	}
+	return enrichAuthorsFromIndexedRecords(records, profiles, gClients...)
+}
+
 // Deprecated alias
 func enrichArtisans(dataPath string, profiles []CommunityProfile, gClients ...*GravatarClient) []AuthorProfile {
 	return enrichAuthors(dataPath, profiles, gClients...)
 }
 
-func (s *CensusServer) enrichSingleProfile(profile CommunityProfile, dataPath string) AuthorProfile {
-	res := enrichAuthors(dataPath, []CommunityProfile{profile}, s.gravatarClient)
+func (s *CensusServer) enrichSingleProfile(profile CommunityProfile, _ string) AuthorProfile {
+	records := s.snapshotRecords()
+	s.mu.RLock()
+	gClient := s.gravatarClient
+	s.mu.RUnlock()
+
+	res := enrichAuthorsFromIndexedRecords(records, []CommunityProfile{profile}, gClient)
 	if len(res) > 0 {
 		return res[0]
 	}
-	dispName, avatarURL, profileURL := s.gravatarClient.Resolve(profile.GetID())
+	if gClient == nil {
+		gClient = defaultGravatarClient
+	}
+	dispName, avatarURL, profileURL := gClient.Resolve(profile.GetID())
 	return AuthorProfile{
 		AuthorID:      profile.GetID(),
 		DisplayName:   dispName,
@@ -728,47 +911,13 @@ func (s *CensusServer) enrichSingleProfile(profile CommunityProfile, dataPath st
 }
 
 func loadEnrichedAuthors(dataPath, commDir string, gClients ...*GravatarClient) ([]AuthorProfile, error) {
-	if commDir == "" {
-		return []AuthorProfile{}, nil
-	}
-
-	entries, err := os.ReadDir(commDir)
+	profiles, err := loadActiveCommunityProfilesFromDisk(commDir)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return []AuthorProfile{}, nil
-		}
 		return nil, err
 	}
-
-	profiles := make([]CommunityProfile, 0, len(entries))
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") || strings.HasSuffix(entry.Name(), ".tmp") {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(commDir, entry.Name()))
-		if err != nil {
-			continue
-		}
-		var p CommunityProfile
-		if err := json.Unmarshal(data, &p); err != nil {
-			continue
-		}
-		if p.AuthorID == "" {
-			p.AuthorID = strings.TrimSuffix(entry.Name(), ".json")
-		}
-		if p.ClaimedUUIDs == nil {
-			p.ClaimedUUIDs = []string{}
-		}
-		if p.GetID() == "" || !isCommunityProfileEnabled(p) {
-			continue
-		}
-		profiles = append(profiles, p)
-	}
-
 	if len(profiles) == 0 {
 		return []AuthorProfile{}, nil
 	}
-
 	return enrichAuthors(dataPath, profiles, gClients...), nil
 }
 
@@ -845,83 +994,66 @@ func (f CensusFilter) Matches(rec CensusRecord) bool {
 	return true
 }
 
-func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, error) {
-	var commDir string
-	var gClient *GravatarClient
-	var filter CensusFilter
-	for _, opt := range opts {
-		switch v := opt.(type) {
-		case string:
-			if commDir == "" {
-				commDir = v
-			}
-		case *GravatarClient:
-			gClient = v
-		case CensusFilter:
-			filter = v
-		case *CensusFilter:
-			if v != nil {
-				filter = *v
-			}
-		}
+func (f CensusFilter) MatchesIndexed(ir *indexedCensusRecord) bool {
+	if f.Country != "" && !strings.EqualFold(ir.countryNorm, f.Country) {
+		return false
 	}
-	if commDir == "" {
-		if dataPath != "" {
-			fi, err := os.Stat(dataPath)
-			if err == nil && fi.IsDir() {
-				commDir = filepath.Join(dataPath, "community")
-			} else {
-				commDir = filepath.Join(filepath.Dir(dataPath), "community")
-			}
-		} else {
-			commDir = "/var/lib/penguins-census/community"
-		}
+	if f.Distro != "" && !strings.EqualFold(ir.distroNorm, f.Distro) {
+		return false
 	}
+	if f.Desktop != "" && !strings.EqualFold(ir.desktopNorm, f.Desktop) {
+		return false
+	}
+	if f.DisplayServer != "" && !strings.EqualFold(ir.displayServerNorm, f.DisplayServer) {
+		return false
+	}
+	if f.Version != "" && !strings.EqualFold(ir.versionTrim, f.Version) {
+		return false
+	}
+	if f.Init != "" && !strings.EqualFold(ir.initTrim, f.Init) {
+		return false
+	}
+	if f.Virt != "" && !strings.EqualFold(ir.virtNorm, f.Virt) {
+		return false
+	}
+	if f.Arch != "" && !strings.EqualFold(ir.archTrim, f.Arch) {
+		return false
+	}
+	return true
+}
+
+func summarizeIndexedRecords(records []indexedCensusRecord, activeProfiles []CommunityProfile, gClient *GravatarClient, filter CensusFilter) CensusSummary {
+	return summarizeIndexedRecordsAt(records, activeProfiles, gClient, filter, time.Now().UTC())
+}
+
+func summarizeIndexedRecordsAt(records []indexedCensusRecord, activeProfiles []CommunityProfile, gClient *GravatarClient, filter CensusFilter, now time.Time) CensusSummary {
 	if gClient == nil {
 		gClient = defaultGravatarClient
 	}
 
-	activeArtisansMap := make(map[string]CommunityProfile)
-	if commDir != "" {
-		if entries, err := os.ReadDir(commDir); err == nil {
-			for _, entry := range entries {
-				if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") || strings.HasSuffix(entry.Name(), ".tmp") {
-					continue
-				}
-				data, err := os.ReadFile(filepath.Join(commDir, entry.Name()))
-				if err != nil {
-					continue
-				}
-				var p CommunityProfile
-				if err := json.Unmarshal(data, &p); err == nil && isCommunityProfileEnabled(p) {
-					if p.AuthorID == "" {
-						p.AuthorID = strings.TrimSuffix(entry.Name(), ".json")
-					}
-					if p.ClaimedUUIDs == nil {
-						p.ClaimedUUIDs = []string{}
-					}
-					if p.GetID() != "" {
-						activeArtisansMap[p.GetID()] = p
-					}
-				}
-			}
+	activeArtisansMap := make(map[string]CommunityProfile, len(activeProfiles))
+	directMachines := make(map[string]map[string]bool, len(activeProfiles))
+	for _, p := range activeProfiles {
+		aID := p.GetID()
+		if aID == "" || !isCommunityProfileEnabled(p) {
+			continue
 		}
-	}
-
-	directMachines := make(map[string]map[string]bool)
-	for aID, p := range activeArtisansMap {
-		directMachines[aID] = make(map[string]bool)
+		activeArtisansMap[aID] = p
+		directMachines[aID] = make(map[string]bool, len(p.ClaimedUUIDs))
 		for _, u := range p.ClaimedUUIDs {
 			directMachines[aID][u] = true
 		}
 	}
-	parentMap := make(map[string]string)
+	var parentMap map[string]string
+	if len(activeArtisansMap) > 0 {
+		parentMap = make(map[string]string)
+	}
 
 	summary := CensusSummary{
-		RecentEvents:      make([]RecentEvent, 0),
-		RecentSysinstalls: make([]RecentEvent, 0),
-		RecentRemasters:   make([]RecentEvent, 0),
-		TopInstallations:  make([]TopInstallation, 0),
+		RecentEvents:      make([]RecentEvent, 0, 10),
+		RecentSysinstalls: make([]RecentEvent, 0, 10),
+		RecentRemasters:   make([]RecentEvent, 0, 10),
+		TopInstallations:  make([]TopInstallation, 0, 10),
 		ByAction:          make(map[string]int),
 		ByDistro:          make(map[string]int),
 		ByArch:            make(map[string]int),
@@ -933,38 +1065,23 @@ func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, err
 		ByVersion:         make(map[string]int),
 	}
 	uniqueUUIDs := make(map[string]struct{})
-	uniqueSysinstalls := make(map[string]CensusRecord)
+	uniqueSysinstalls := make(map[string]*indexedCensusRecord)
 	weeklyMap := make(map[string]*WeeklyTrendItem)
 	firstSeen := make(map[string]time.Time)
-	remasterByUUID := make(map[string]CensusRecord)
+	remasterByUUID := make(map[string]*indexedCensusRecord)
 	downstreamInstalls := make(map[string]int)
-	sysinstallByParent := make(map[string]CensusRecord)
-	var lastRecords []CensusRecord
-	var lastSysinstalls []CensusRecord
-	var lastRemasters []CensusRecord
+	sysinstallByParent := make(map[string]*indexedCensusRecord)
 
-	parseTS := func(ts string) (time.Time, bool) {
-		ts = strings.TrimSpace(ts)
-		if ts == "" {
-			return time.Time{}, false
-		}
-		for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02 15:04:05", "2006-01-02"} {
-			if t, err := time.Parse(layout, ts); err == nil {
-				return t.UTC(), true
-			}
-		}
-		return time.Time{}, false
-	}
+	refNow := now.UTC()
+	todayStart := time.Date(refNow.Year(), refNow.Month(), refNow.Day(), 0, 0, 0, 0, time.UTC)
+	yesterdayStart := todayStart.AddDate(0, 0, -1)
+	tomorrowStart := todayStart.AddDate(0, 0, 1)
+	yesterdayStr := yesterdayStart.Format("2006-01-02")
+	todayStr := todayStart.Format("2006-01-02")
+	yesterdayItem := DailyTrendItem{Label: "Yesterday", Date: yesterdayStr}
+	todayItem := DailyTrendItem{Label: "Today", Date: todayStr}
 
-	weekBounds := func(t time.Time) (string, string) {
-		offset := (int(t.Weekday()) + 6) % 7 // Monday = 0
-		mon := time.Date(t.Year(), t.Month(), t.Day()-offset, 0, 0, 0, 0, time.UTC)
-		sun := mon.AddDate(0, 0, 6)
-		return mon.Format("2006-01-02"), sun.Format("2006-01-02")
-	}
-
-	ensureWeek := func(t time.Time) *WeeklyTrendItem {
-		ws, we := weekBounds(t)
+	ensureWeekByBounds := func(ws, we string) *WeeklyTrendItem {
 		w, ok := weeklyMap[ws]
 		if !ok {
 			w = &WeeklyTrendItem{WeekStart: ws, WeekEnd: we}
@@ -979,89 +1096,82 @@ func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, err
 		summary.Filters = &fCopy
 	}
 
-	// Pass 1: Build direct machines, parent lineage & global remaster/version lookup
-	_ = forEachLogLine(dataPath, func(line []byte) {
-		var rec CensusRecord
-		if err := json.Unmarshal(line, &rec); err != nil {
-			return
-		}
-		if rec.EggsVersion != "" {
-			allByVersion[rec.EggsVersion]++
-		}
-		uuid := strings.TrimSpace(rec.UUID)
-		if uuid == "" {
-			return
-		}
-		if rec.Action == "remaster" {
-			remasterByUUID[uuid] = rec
-		}
-		authorID := strings.TrimSpace(rec.AuthorID)
-		if authorID == "" {
-			authorID = strings.TrimSpace(rec.ArtisanID)
-		}
-		if authorID != "" {
-			if _, ok := activeArtisansMap[authorID]; ok {
-				directMachines[authorID][uuid] = true
-			}
-		}
-		parentID := strings.TrimSpace(rec.ParentID)
-		if parentID != "" {
-			parentMap[uuid] = parentID
-		}
-	})
+	hasActiveAuthors := len(activeArtisansMap) > 0
+	noFilter := filter.IsEmpty()
 
-	// Pass 2: Aggregate events
-	err := forEachLogLine(dataPath, func(line []byte) {
-		var rec CensusRecord
-		if err := json.Unmarshal(line, &rec); err != nil {
-			return
+	// Pass 1: Build direct machines, parent lineage & global remaster/version lookup
+	for i := range records {
+		ir := &records[i]
+		if ir.rec.EggsVersion != "" {
+			allByVersion[ir.rec.EggsVersion]++
 		}
-		if !filter.Matches(rec) {
-			return
+		if ir.uuid == "" {
+			continue
 		}
-		lastRecords = append(lastRecords, rec)
-		if len(lastRecords) > 10 {
-			lastRecords = lastRecords[1:]
+		if ir.rec.Action == "remaster" {
+			remasterByUUID[ir.uuid] = ir
 		}
-		if rec.Action == "sysinstall" {
-			lastSysinstalls = append(lastSysinstalls, rec)
-			if len(lastSysinstalls) > 10 {
-				lastSysinstalls = lastSysinstalls[1:]
+		if hasActiveAuthors {
+			if ir.authorID != "" {
+				if _, ok := activeArtisansMap[ir.authorID]; ok {
+					directMachines[ir.authorID][ir.uuid] = true
+				}
 			}
-		} else if rec.Action == "remaster" {
-			lastRemasters = append(lastRemasters, rec)
-			if len(lastRemasters) > 10 {
-				lastRemasters = lastRemasters[1:]
+			if ir.parentID != "" {
+				parentMap[ir.uuid] = ir.parentID
 			}
 		}
+	}
+
+	// Pass 2: Aggregate matching events in memory
+	for i := range records {
+		ir := &records[i]
+		if !noFilter && !filter.MatchesIndexed(ir) {
+			continue
+		}
+		rec := ir.rec
 		summary.TotalEvents++
-		uuid := strings.TrimSpace(rec.UUID)
-		parentID := strings.TrimSpace(rec.ParentID)
-		if uuid != "" {
-			uniqueUUIDs[uuid] = struct{}{}
+		if ir.uuid != "" {
+			uniqueUUIDs[ir.uuid] = struct{}{}
 			if rec.Action == "sysinstall" {
-				uniqueSysinstalls[uuid] = rec
+				uniqueSysinstalls[ir.uuid] = ir
 			} else if rec.Action == "remaster" {
-				remasterByUUID[uuid] = rec
+				remasterByUUID[ir.uuid] = ir
 			}
 		}
-		if rec.Action == "sysinstall" && parentID != "" && parentID != uuid {
-			downstreamInstalls[parentID]++
-			if _, ok := sysinstallByParent[parentID]; !ok {
-				sysinstallByParent[parentID] = rec
+		if rec.Action == "sysinstall" && ir.parentID != "" && ir.parentID != ir.uuid {
+			downstreamInstalls[ir.parentID]++
+			if _, ok := sysinstallByParent[ir.parentID]; !ok {
+				sysinstallByParent[ir.parentID] = ir
 			}
 		}
-		if ts, ok := parseTS(rec.Timestamp); ok {
-			w := ensureWeek(ts)
+		if ir.hasTS {
+			w := ensureWeekByBounds(ir.weekStart, ir.weekEnd)
 			w.Events++
 			if rec.Action == "remaster" {
 				w.Remasters++
 			} else if rec.Action == "sysinstall" {
 				w.Sysinstalls++
 			}
-			if uuid != "" {
-				if prev, exists := firstSeen[uuid]; !exists || ts.Before(prev) {
-					firstSeen[uuid] = ts
+			switch ir.dayUTC {
+			case yesterdayStr:
+				yesterdayItem.Events++
+				if rec.Action == "remaster" {
+					yesterdayItem.Remasters++
+				} else if rec.Action == "sysinstall" {
+					yesterdayItem.Sysinstalls++
+				}
+			case todayStr:
+				todayItem.Events++
+				if rec.Action == "remaster" {
+					todayItem.Remasters++
+				} else if rec.Action == "sysinstall" {
+					todayItem.Sysinstalls++
+				}
+			}
+			if ir.uuid != "" {
+				if prev, exists := firstSeen[ir.uuid]; !exists || ir.parsedTS.Before(prev) {
+					firstSeen[ir.uuid] = ir.parsedTS
 				}
 			}
 		}
@@ -1074,23 +1184,9 @@ func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, err
 		if rec.System.Arch != "" {
 			summary.ByArch[rec.System.Arch]++
 		}
-		desktop := strings.TrimSpace(rec.System.Desktop)
-		if desktop == "" {
-			desktop = "headless/cli"
-		}
-		summary.ByDesktop[desktop]++
-
-		displayServer := strings.TrimSpace(rec.System.DisplayServer)
-		if displayServer == "" {
-			displayServer = "headless/cli"
-		}
-		summary.ByDisplayServer[displayServer]++
-
-		virt := strings.TrimSpace(rec.System.Virt)
-		if virt == "" || virt == "none" || virt == "physical/none" {
-			virt = "bare-metal"
-		}
-		summary.ByVirt[virt]++
+		summary.ByDesktop[ir.desktopNorm]++
+		summary.ByDisplayServer[ir.displayServerNorm]++
+		summary.ByVirt[ir.virtNorm]++
 
 		if rec.System.Init != "" {
 			summary.ByInit[rec.System.Init]++
@@ -1111,64 +1207,63 @@ func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, err
 		if rec.EggsVersion != "" {
 			summary.ByVersion[rec.EggsVersion]++
 		}
-	})
-
-	if err != nil && !os.IsNotExist(err) {
-		return summary, err
 	}
 
-	toRecentEvent := func(r CensusRecord) RecentEvent {
-		country := strings.TrimSpace(r.Country)
-		if country == "" {
-			country = "XX"
-		}
-		distro := strings.TrimSpace(r.Distro.ID)
-		if distro == "" {
-			distro = "unknown"
-		}
-		desktop := strings.TrimSpace(r.System.Desktop)
-		if desktop == "" {
-			desktop = "headless/cli"
-		}
-		displayServer := strings.TrimSpace(r.System.DisplayServer)
-		if displayServer == "" {
-			displayServer = "headless/cli"
-		}
+	toRecentEvent := func(ir *indexedCensusRecord) RecentEvent {
+		r := ir.rec
 		ev := RecentEvent{
 			Date:          formatEventDate(r.Timestamp),
-			Country:       country,
-			Distro:        distro,
-			Desktop:       desktop,
-			DisplayServer: displayServer,
-			EggsVersion:   strings.TrimSpace(r.EggsVersion),
+			Country:       ir.countryNorm,
+			Distro:        ir.distroNorm,
+			Desktop:       ir.desktopNorm,
+			DisplayServer: ir.displayServerNorm,
+			EggsVersion:   ir.versionTrim,
 			Clone:         r.Options.Clone,
 			Remaster:      r.Action == "remaster",
 			Sysinstall:    r.Action == "sysinstall",
 		}
 
-		directAuthor, derivedAuthor := resolveAuthor(r, directMachines, parentMap, activeArtisansMap)
-		authorID := directAuthor
-		if authorID == "" {
-			authorID = derivedAuthor
-		}
-		if authorID != "" {
-			dispName, _, profURL := gClient.Resolve(authorID)
-			ev.AuthorNickname = dispName
-			ev.AuthorURL = profURL
-			ev.ArtisanNickname = dispName
-			ev.ArtisanURL = profURL
+		if hasActiveAuthors {
+			directAuthor, derivedAuthor := resolveAuthor(r, directMachines, parentMap, activeArtisansMap)
+			authorID := directAuthor
+			if authorID == "" {
+				authorID = derivedAuthor
+			}
+			if authorID != "" {
+				dispName, _, profURL := gClient.Resolve(authorID)
+				ev.AuthorNickname = dispName
+				ev.AuthorURL = profURL
+				ev.ArtisanNickname = dispName
+				ev.ArtisanURL = profURL
+			}
 		}
 		return ev
 	}
 
-	for i := len(lastRecords) - 1; i >= 0; i-- {
-		summary.RecentEvents = append(summary.RecentEvents, toRecentEvent(lastRecords[i]))
-	}
-	for i := len(lastSysinstalls) - 1; i >= 0; i-- {
-		summary.RecentSysinstalls = append(summary.RecentSysinstalls, toRecentEvent(lastSysinstalls[i]))
-	}
-	for i := len(lastRemasters) - 1; i >= 0; i-- {
-		summary.RecentRemasters = append(summary.RecentRemasters, toRecentEvent(lastRemasters[i]))
+	// Collect up to 10 most recent events, sysinstalls, and remasters by scanning backwards
+	for i := len(records) - 1; i >= 0; i-- {
+		ir := &records[i]
+		if !noFilter && !filter.MatchesIndexed(ir) {
+			continue
+		}
+		needAll := len(summary.RecentEvents) < 10
+		needSys := ir.rec.Action == "sysinstall" && len(summary.RecentSysinstalls) < 10
+		needRem := ir.rec.Action == "remaster" && len(summary.RecentRemasters) < 10
+		if needAll || needSys || needRem {
+			ev := toRecentEvent(ir)
+			if needAll {
+				summary.RecentEvents = append(summary.RecentEvents, ev)
+			}
+			if needSys {
+				summary.RecentSysinstalls = append(summary.RecentSysinstalls, ev)
+			}
+			if needRem {
+				summary.RecentRemasters = append(summary.RecentRemasters, ev)
+			}
+		}
+		if len(summary.RecentEvents) >= 10 && len(summary.RecentSysinstalls) >= 10 && len(summary.RecentRemasters) >= 10 {
+			break
+		}
 	}
 
 	summary.UniqueMachines = len(uniqueUUIDs)
@@ -1189,51 +1284,35 @@ func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, err
 		authorNickname string
 		authorURL      string
 	}
-	groupCounts := make(map[groupKey]int)
-	for _, r := range uniqueSysinstalls {
-		country := strings.TrimSpace(r.Country)
-		if country == "" {
-			country = "XX"
-		}
-		distro := strings.TrimSpace(r.Distro.ID)
-		if distro == "" {
-			distro = "unknown"
-		}
-		desktop := strings.TrimSpace(r.System.Desktop)
-		if desktop == "" {
-			desktop = "headless/cli"
-		}
-		displayServer := strings.TrimSpace(r.System.DisplayServer)
-		if displayServer == "" {
-			displayServer = "headless/cli"
-		}
-		arch := strings.TrimSpace(r.System.Arch)
+	groupCounts := make(map[groupKey]int, len(uniqueSysinstalls))
+	for _, ir := range uniqueSysinstalls {
+		arch := ir.archTrim
 		if arch == "" {
 			arch = "unknown"
 		}
-		ver := strings.TrimSpace(r.EggsVersion)
+		ver := ir.versionTrim
 		if ver == "" {
 			ver = "unknown"
 		}
 
-		directAuthor, derivedAuthor := resolveAuthor(r, directMachines, parentMap, activeArtisansMap)
-		authorID := directAuthor
-		if authorID == "" {
-			authorID = derivedAuthor
-		}
 		authorNick := ""
 		authorURL := ""
-		if authorID != "" {
-			dispName, _, profURL := gClient.Resolve(authorID)
-			authorNick = dispName
-			authorURL = profURL
+		if hasActiveAuthors {
+			directAuthor, derivedAuthor := resolveAuthor(ir.rec, directMachines, parentMap, activeArtisansMap)
+			authorID := directAuthor
+			if authorID == "" {
+				authorID = derivedAuthor
+			}
+			if authorID != "" {
+				authorNick, _, authorURL = gClient.Resolve(authorID)
+			}
 		}
 
 		key := groupKey{
-			country:        country,
-			distro:         distro,
-			desktop:        desktop,
-			displayServer:  displayServer,
+			country:        ir.countryNorm,
+			distro:         ir.distroNorm,
+			desktop:        ir.desktopNorm,
+			displayServer:  ir.displayServerNorm,
 			arch:           arch,
 			eggsVersion:    ver,
 			authorNickname: authorNick,
@@ -1289,10 +1368,17 @@ func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, err
 	}
 	summary.TopInstallations = topList
 
-	// Weekly growth (chronological)
+	// Weekly and daily growth (chronological)
 	for _, ts := range firstSeen {
-		w := ensureWeek(ts)
+		ws, we := weekBoundsUTC(ts)
+		w := ensureWeekByBounds(ws, we)
 		w.NewMachines++
+
+		if !ts.Before(todayStart) && ts.Before(tomorrowStart) {
+			todayItem.NewMachines++
+		} else if !ts.Before(yesterdayStart) && ts.Before(todayStart) {
+			yesterdayItem.NewMachines++
+		}
 	}
 	if len(weeklyMap) > 0 {
 		weeklyList := make([]WeeklyTrendItem, 0, len(weeklyMap))
@@ -1303,6 +1389,7 @@ func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, err
 			return weeklyList[i].WeekStart < weeklyList[j].WeekStart
 		})
 		summary.WeeklyGrowth = weeklyList
+		summary.DailyGrowth = []DailyTrendItem{yesterdayItem, todayItem}
 	}
 
 	// Top remasters by downstream sysinstalls (parent_id)
@@ -1313,27 +1400,29 @@ func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, err
 			if !ok {
 				ref = sysinstallByParent[pid]
 			}
-			country := strings.TrimSpace(ref.Country)
-			if country == "" {
+			var country, distro, desktop string
+			var refRec CensusRecord
+			if ref != nil {
+				country = ref.countryNorm
+				distro = ref.distroNorm
+				desktop = ref.desktopNorm
+				refRec = ref.rec
+			} else {
 				country = "XX"
-			}
-			distro := strings.TrimSpace(ref.Distro.ID)
-			if distro == "" {
 				distro = "unknown"
-			}
-			desktop := strings.TrimSpace(ref.System.Desktop)
-			if desktop == "" {
 				desktop = "headless/cli"
-			}
-			directAuthor, derivedAuthor := resolveAuthor(ref, directMachines, parentMap, activeArtisansMap)
-			authorID := directAuthor
-			if authorID == "" {
-				authorID = derivedAuthor
 			}
 			authorNick := ""
 			authorURL := ""
-			if authorID != "" {
-				authorNick, _, authorURL = gClient.Resolve(authorID)
+			if hasActiveAuthors && ref != nil {
+				directAuthor, derivedAuthor := resolveAuthor(refRec, directMachines, parentMap, activeArtisansMap)
+				authorID := directAuthor
+				if authorID == "" {
+					authorID = derivedAuthor
+				}
+				if authorID != "" {
+					authorNick, _, authorURL = gClient.Resolve(authorID)
+				}
 			}
 			remList = append(remList, TopRemasterItem{
 				ParentID:       pid,
@@ -1357,13 +1446,56 @@ func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, err
 		summary.TopRemasters = remList
 	}
 
-	if commDir != "" {
-		if authors, err := loadEnrichedAuthors(dataPath, commDir); err == nil {
-			summary.Authors = authors
-			summary.Artisans = authors
-		}
+	if len(activeProfiles) > 0 {
+		authors := enrichAuthorsFromIndexedRecords(records, activeProfiles, gClient)
+		summary.Authors = authors
+		summary.Artisans = authors
 	}
 
-	return summary, nil
+	return summary
+}
+
+func loadCensusSummary(dataPath string, opts ...interface{}) (CensusSummary, error) {
+	var commDir string
+	var gClient *GravatarClient
+	var filter CensusFilter
+	for _, opt := range opts {
+		switch v := opt.(type) {
+		case string:
+			if commDir == "" {
+				commDir = v
+			}
+		case *GravatarClient:
+			gClient = v
+		case CensusFilter:
+			filter = v
+		case *CensusFilter:
+			if v != nil {
+				filter = *v
+			}
+		}
+	}
+	if commDir == "" {
+		if dataPath != "" {
+			fi, err := os.Stat(dataPath)
+			if err == nil && fi.IsDir() {
+				commDir = filepath.Join(dataPath, "community")
+			} else {
+				commDir = filepath.Join(filepath.Dir(dataPath), "community")
+			}
+		} else {
+			commDir = "/var/lib/penguins-census/community"
+		}
+	}
+	if gClient == nil {
+		gClient = defaultGravatarClient
+	}
+
+	records, _, err := loadIndexedRecordsFromDisk(dataPath)
+	if err != nil {
+		return CensusSummary{}, err
+	}
+	activeProfiles, _ := loadActiveCommunityProfilesFromDisk(commDir)
+	return summarizeIndexedRecords(records, activeProfiles, gClient, filter), nil
 }
 

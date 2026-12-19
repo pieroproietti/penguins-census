@@ -40,8 +40,8 @@ func (s *CensusServer) SetGitHubAuth(clientID, clientSecret string) {
 }
 
 func (s *CensusServer) IsGitHubAuthEnabled() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	return s.githubAuth != nil && s.githubAuth.ClientID != "" && s.githubAuth.ClientSecret != ""
 }
 
@@ -87,9 +87,9 @@ func (s *CensusServer) handleGitHubLogin(w http.ResponseWriter, r *http.Request)
 		SameSite: http.SameSiteLaxMode,
 	})
 
-	s.mu.Lock()
+	s.mu.RLock()
 	authCfg := *s.githubAuth
-	s.mu.Unlock()
+	s.mu.RUnlock()
 
 	authURL := authCfg.AuthURL
 	if authURL == "" {
@@ -145,9 +145,9 @@ func (s *CensusServer) handleGitHubCallback(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	s.mu.Lock()
+	s.mu.RLock()
 	authCfg := *s.githubAuth
-	s.mu.Unlock()
+	s.mu.RUnlock()
 
 	tokenURL := authCfg.TokenURL
 	if tokenURL == "" {

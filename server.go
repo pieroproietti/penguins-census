@@ -10,11 +10,14 @@
 package main
 
 import (
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,8 +27,28 @@ import (
 	"github.com/oschwald/maxminddb-golang"
 )
 
+const (
+	defaultQueryCacheTTL = 5 * time.Minute
+	maxQueryCacheEntries = 512
+	cacheControlPublic   = "public, max-age=300"
+)
+
+type cachedResponse struct {
+	body         []byte
+	contentType  string
+	etag         string
+	lastModified string
+	createdAt    time.Time
+	expiresAt    time.Time
+	version      uint64
+}
+
 type CensusServer struct {
-	mu             sync.Mutex
+	mu             sync.RWMutex
+	fileMu         sync.Mutex
+	recordsMu      sync.RWMutex
+	profilesMu     sync.RWMutex
+	cacheMu        sync.RWMutex
 	dataPath       string
 	mmdbPath       string
 	mmdb           *maxminddb.Reader
@@ -33,6 +56,17 @@ type CensusServer struct {
 	githubAuth     *GitHubAuthConfig
 	gravatarClient *GravatarClient
 	releaseClient  *ReleaseClient
+
+	records      []indexedCensusRecord
+	lastModified time.Time
+	loadErr      error
+
+	activeProfiles []CommunityProfile
+	profilesErr    error
+
+	queryCache    map[string]cachedResponse
+	queryCacheTTL time.Duration
+	cacheVersion  uint64
 }
 
 func NewCensusServer(dataPath, mmdbPath string) *CensusServer {
@@ -64,29 +98,99 @@ func NewCensusServer(dataPath, mmdbPath string) *CensusServer {
 		githubAuth:     ghAuth,
 		gravatarClient: NewGravatarClient(6 * time.Hour),
 		releaseClient:  defaultReleaseClient,
+		queryCache:     make(map[string]cachedResponse),
+		queryCacheTTL:  defaultQueryCacheTTL,
+		cacheVersion:   1,
 	}
 	if mmdbPath != "" {
 		if reader, err := maxminddb.Open(mmdbPath); err == nil {
 			s.mmdb = reader
 		}
 	}
+	_ = s.Reload()
 	return s
+}
+
+// Reload reloads census records and active community profiles from disk into memory
+// and invalidates the GET query response cache.
+func (s *CensusServer) Reload() error {
+	records, lastMod, err := loadIndexedRecordsFromDisk(s.dataPath)
+	s.recordsMu.Lock()
+	s.records = records
+	s.lastModified = lastMod.UTC()
+	s.loadErr = err
+	s.recordsMu.Unlock()
+
+	s.refreshCommunityCache()
+	return err
+}
+
+func (s *CensusServer) refreshCommunityCache() {
+	commDir := s.getCommunityDir()
+	profiles, err := loadActiveCommunityProfilesFromDisk(commDir)
+	s.profilesMu.Lock()
+	s.activeProfiles = profiles
+	s.profilesErr = err
+	s.profilesMu.Unlock()
+	s.invalidateQueryCache()
+}
+
+func (s *CensusServer) snapshotRecords() []indexedCensusRecord {
+	s.recordsMu.RLock()
+	records := s.records
+	s.recordsMu.RUnlock()
+	return records
+}
+
+func (s *CensusServer) snapshotActiveProfiles() ([]CommunityProfile, error) {
+	s.profilesMu.RLock()
+	profiles := s.activeProfiles
+	err := s.profilesErr
+	s.profilesMu.RUnlock()
+	return profiles, err
+}
+
+func (s *CensusServer) invalidateQueryCache() {
+	s.cacheMu.Lock()
+	s.cacheVersion++
+	clear(s.queryCache)
+	s.cacheMu.Unlock()
+}
+
+func (s *CensusServer) currentCacheVersion() uint64 {
+	s.cacheMu.RLock()
+	v := s.cacheVersion
+	s.cacheMu.RUnlock()
+	return v
+}
+
+func (s *CensusServer) SetQueryCacheTTL(ttl time.Duration) {
+	s.cacheMu.Lock()
+	if ttl <= 0 {
+		ttl = defaultQueryCacheTTL
+	}
+	s.queryCacheTTL = ttl
+	s.cacheVersion++
+	clear(s.queryCache)
+	s.cacheMu.Unlock()
 }
 
 func (s *CensusServer) SetGravatarBaseURL(url string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.gravatarClient != nil {
 		s.gravatarClient.SetBaseURL(url)
 	}
+	s.mu.Unlock()
+	s.invalidateQueryCache()
 }
 
 func (s *CensusServer) SetGravatarClient(client *http.Client) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.gravatarClient != nil {
 		s.gravatarClient.SetHTTPClient(client)
 	}
+	s.mu.Unlock()
+	s.invalidateQueryCache()
 }
 
 func (s *CensusServer) ensureDedicatedReleaseClientLocked() {
@@ -97,27 +201,31 @@ func (s *CensusServer) ensureDedicatedReleaseClientLocked() {
 
 func (s *CensusServer) SetReleaseAPIURL(url string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.ensureDedicatedReleaseClientLocked()
 	s.releaseClient.SetAPIURL(url)
+	s.mu.Unlock()
+	s.invalidateQueryCache()
 }
 
 func (s *CensusServer) SetReleaseClient(client *http.Client) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.ensureDedicatedReleaseClientLocked()
 	s.releaseClient.SetHTTPClient(client)
+	s.mu.Unlock()
+	s.invalidateQueryCache()
 }
 
 func (s *CensusServer) SetCachedLatestVersion(version string) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.ensureDedicatedReleaseClientLocked()
 	s.releaseClient.SetCached(version)
+	s.mu.Unlock()
+	s.invalidateQueryCache()
 }
 
 func (s *CensusServer) SetCommunityDir(dir string) {
 	s.communityDir = dir
+	s.refreshCommunityCache()
 }
 
 func (s *CensusServer) getCommunityDir() string {
@@ -240,15 +348,16 @@ func (s *CensusServer) handlePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rec.Timestamp = time.Now().UTC().Format(time.RFC3339)
+	now := time.Now().UTC()
+	rec.Timestamp = now.Format(time.RFC3339)
 	rec.Country = s.resolveCountry(r)
 
 	// Verify author token if present
 	rawToken := extractAuthorToken(r)
 	if rawToken != "" {
-		s.mu.Lock()
+		s.mu.RLock()
 		profile, err := s.findProfileByToken(rawToken)
-		s.mu.Unlock()
+		s.mu.RUnlock()
 		if err == nil && profile != nil {
 			rec.AuthorID = profile.GetID()
 			rec.ArtisanID = profile.GetID()
@@ -270,9 +379,21 @@ func (s *CensusServer) handlePost(w http.ResponseWriter, r *http.Request) {
 	}
 	line = append(line, '\n')
 
-	s.mu.Lock()
+	indexed := newIndexedCensusRecord(rec)
+
+	// Persist synchronously to disk FIRST (single source of truth),
+	// and update in-memory slice under Lock() ONLY if disk write + fsync succeed.
+	s.fileMu.Lock()
 	err = s.appendLine(line)
-	s.mu.Unlock()
+	if err == nil {
+		s.recordsMu.Lock()
+		s.records = append(s.records, indexed)
+		s.lastModified = now
+		s.loadErr = nil
+		s.recordsMu.Unlock()
+		s.invalidateQueryCache()
+	}
+	s.fileMu.Unlock()
 
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json")
@@ -594,10 +715,10 @@ func (s *CensusServer) handleSaveCommunityProfile(w http.ResponseWriter, r *http
 }
 
 func (s *CensusServer) handleGetCommunityProfile(w http.ResponseWriter, r *http.Request, authorID string) {
-	s.mu.Lock()
+	s.mu.RLock()
 	profile, err := s.getCommunityProfile(authorID)
 	dataPath := s.dataPath
-	s.mu.Unlock()
+	s.mu.RUnlock()
 
 	if err != nil || profile == nil {
 		w.Header().Set("Content-Type", "application/json")
@@ -622,19 +743,20 @@ func (s *CensusServer) handleGetCommunityProfile(w http.ResponseWriter, r *http.
 }
 
 func (s *CensusServer) handleListCommunityProfiles(w http.ResponseWriter, r *http.Request) {
-	s.mu.Lock()
-	dataPath := s.dataPath
-	commDir := s.getCommunityDir()
+	s.mu.RLock()
 	gClient := s.gravatarClient
-	s.mu.Unlock()
+	s.mu.RUnlock()
 
-	authors, err := loadEnrichedAuthors(dataPath, commDir, gClient)
+	profiles, err := s.snapshotActiveProfiles()
 	if err != nil && !os.IsNotExist(err) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(`{"error":"failed to list community profiles"}`))
 		return
 	}
+
+	records := s.snapshotRecords()
+	authors := enrichAuthorsFromIndexedRecords(records, profiles, gClient)
 
 	format := negotiateFormat(r)
 	switch format {
@@ -775,20 +897,191 @@ func parseCensusFilter(r *http.Request) CensusFilter {
 	}
 }
 
+func buildQueryCacheKey(filter CensusFilter, format string) string {
+	vals := make(url.Values, 9)
+	vals.Set("format", format)
+	if filter.Arch != "" {
+		vals.Set("arch", filter.Arch)
+	}
+	if filter.Country != "" {
+		vals.Set("country", filter.Country)
+	}
+	if filter.Desktop != "" {
+		vals.Set("desktop", filter.Desktop)
+	}
+	if filter.DisplayServer != "" {
+		vals.Set("display_server", filter.DisplayServer)
+	}
+	if filter.Distro != "" {
+		vals.Set("distro", filter.Distro)
+	}
+	if filter.Init != "" {
+		vals.Set("init", filter.Init)
+	}
+	if filter.Version != "" {
+		vals.Set("version", filter.Version)
+	}
+	if filter.Virt != "" {
+		vals.Set("virt", filter.Virt)
+	}
+	return vals.Encode()
+}
+
+func computeETag(body []byte) string {
+	sum := sha256.Sum256(body)
+	return `"` + hex.EncodeToString(sum[:16]) + `"`
+}
+
+func etagMatches(ifNoneMatch, etag string) bool {
+	ifNoneMatch = strings.TrimSpace(ifNoneMatch)
+	if ifNoneMatch == "" || etag == "" {
+		return false
+	}
+	if ifNoneMatch == "*" {
+		return true
+	}
+	for _, part := range strings.Split(ifNoneMatch, ",") {
+		cand := strings.TrimSpace(part)
+		cand = strings.TrimPrefix(cand, "W/")
+		if cand == etag {
+			return true
+		}
+	}
+	return false
+}
+
+func sameUTCDay(a, b time.Time) bool {
+	ay, am, ad := a.UTC().Date()
+	by, bm, bd := b.UTC().Date()
+	return ay == by && am == bm && ad == bd
+}
+
+func (s *CensusServer) getCachedQueryResponse(key string, now time.Time) (cachedResponse, bool) {
+	s.cacheMu.RLock()
+	entry, ok := s.queryCache[key]
+	curVer := s.cacheVersion
+	s.cacheMu.RUnlock()
+	if !ok || entry.version != curVer || !now.Before(entry.expiresAt) || !sameUTCDay(entry.createdAt, now) {
+		return cachedResponse{}, false
+	}
+	return entry, true
+}
+
+func (s *CensusServer) putCachedQueryResponse(key string, entry cachedResponse, expectedVer uint64) {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+
+	if s.cacheVersion != expectedVer {
+		return
+	}
+	now := entry.createdAt
+	ttl := s.queryCacheTTL
+	if ttl <= 0 {
+		ttl = defaultQueryCacheTTL
+	}
+	entry.expiresAt = now.Add(ttl)
+	entry.version = expectedVer
+
+	if _, exists := s.queryCache[key]; !exists && len(s.queryCache) >= maxQueryCacheEntries {
+		// 1. Evict any expired entries first
+		for k, v := range s.queryCache {
+			if !now.Before(v.expiresAt) || v.version != s.cacheVersion {
+				delete(s.queryCache, k)
+			}
+		}
+		// 2. If still at capacity, evict the oldest entry
+		if len(s.queryCache) >= maxQueryCacheEntries {
+			var oldestKey string
+			var oldestTime time.Time
+			first := true
+			for k, v := range s.queryCache {
+				if first || v.createdAt.Before(oldestTime) {
+					oldestKey = k
+					oldestTime = v.createdAt
+					first = false
+				}
+			}
+			if !first {
+				delete(s.queryCache, oldestKey)
+			}
+		}
+	}
+
+	s.queryCache[key] = entry
+}
+
+func renderSummaryBytes(summary CensusSummary, format string) ([]byte, string, error) {
+	switch format {
+	case "txt":
+		return []byte(renderTextSummary(summary)), "text/plain; charset=utf-8", nil
+	case "html":
+		return []byte(renderHTMLSummary(summary)), "text/html; charset=utf-8", nil
+	default:
+		out, err := json.MarshalIndent(summary, "", "  ")
+		if err != nil {
+			return nil, "", err
+		}
+		out = append(out, '\n')
+		return out, "application/json", nil
+	}
+}
+
+func writeCachedCensusResponse(w http.ResponseWriter, r *http.Request, entry cachedResponse) {
+	h := w.Header()
+	h.Set("Content-Type", entry.contentType)
+	h.Set("Cache-Control", cacheControlPublic)
+	if entry.etag != "" {
+		h.Set("ETag", entry.etag)
+	}
+	if entry.lastModified != "" {
+		h.Set("Last-Modified", entry.lastModified)
+	}
+	h.Set("Vary", "Accept")
+
+	if entry.etag != "" && etagMatches(r.Header.Get("If-None-Match"), entry.etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(entry.body)
+}
+
 func (s *CensusServer) handleGet(w http.ResponseWriter, r *http.Request) {
 	filter := parseCensusFilter(r)
+	format := negotiateFormat(r)
+	cacheKey := buildQueryCacheKey(filter, format)
+	now := time.Now()
 
-	s.mu.Lock()
-	summary, err := loadCensusSummary(s.dataPath, s.getCommunityDir(), s.gravatarClient, filter)
-	rClient := s.releaseClient
-	s.mu.Unlock()
+	if entry, ok := s.getCachedQueryResponse(cacheKey, now); ok {
+		writeCachedCensusResponse(w, r, entry)
+		return
+	}
 
-	if err != nil && !os.IsNotExist(err) {
+	verBefore := s.currentCacheVersion()
+
+	// Hold RLock() only for the minimum time needed to snapshot slice headers & metadata.
+	s.recordsMu.RLock()
+	records := s.records
+	lastMod := s.lastModified
+	loadErr := s.loadErr
+	s.recordsMu.RUnlock()
+
+	if loadErr != nil && !os.IsNotExist(loadErr) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(`{"error":"failed to read census data"}`))
 		return
 	}
+
+	profiles, _ := s.snapshotActiveProfiles()
+
+	s.mu.RLock()
+	gClient := s.gravatarClient
+	rClient := s.releaseClient
+	s.mu.RUnlock()
+
+	summary := summarizeIndexedRecordsAt(records, profiles, gClient, filter, now.UTC())
 
 	if rClient != nil {
 		if info := rClient.LatestRelease(); info.Version != "" {
@@ -798,7 +1091,26 @@ func (s *CensusServer) handleGet(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	respondSummary(w, r, summary)
+	body, contentType, err := renderSummaryBytes(summary, format)
+	if err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"failed to encode summary"}`))
+		return
+	}
+
+	if lastMod.IsZero() {
+		lastMod = now.UTC()
+	}
+	entry := cachedResponse{
+		body:         body,
+		contentType:  contentType,
+		etag:         computeETag(body),
+		lastModified: lastMod.UTC().Truncate(time.Second).Format(http.TimeFormat),
+		createdAt:    now,
+	}
+	s.putCachedQueryResponse(cacheKey, entry, verBefore)
+	writeCachedCensusResponse(w, r, entry)
 }
 
 func negotiateFormat(r *http.Request) string {

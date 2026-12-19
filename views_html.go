@@ -12,8 +12,10 @@ package main
 import (
 	"bytes"
 	"embed"
+	"encoding/json"
 	"fmt"
 	"html/template"
+	"math"
 	"net/url"
 	"sort"
 	"strconv"
@@ -26,6 +28,39 @@ var templateFS embed.FS
 
 //go:embed templates/style.css
 var embeddedCSS string
+
+//go:embed templates/world_map.json
+var embeddedWorldMapJSON []byte
+
+type worldMapCountry struct {
+	Code string `json:"code"`
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+type worldMapPoint struct {
+	Code string  `json:"code"`
+	Name string  `json:"name"`
+	X    float64 `json:"x"`
+	Y    float64 `json:"y"`
+}
+
+type worldMapAsset struct {
+	Width     float64           `json:"width"`
+	Height    float64           `json:"height"`
+	Outline   string            `json:"outline"`
+	Graticule string            `json:"graticule"`
+	Countries []worldMapCountry `json:"countries"`
+	Points    []worldMapPoint   `json:"points"`
+}
+
+var parsedWorldMap = func() worldMapAsset {
+	var asset worldMapAsset
+	if err := json.Unmarshal(embeddedWorldMapJSON, &asset); err != nil {
+		panic("failed to parse embedded world_map.json: " + err.Error())
+	}
+	return asset
+}()
 
 var (
 	summaryTmpl   = template.Must(template.ParseFS(templateFS, "templates/summary.html"))
@@ -468,6 +503,14 @@ type HTMLWeeklyTrendItem struct {
 	NewMachines int
 }
 
+type HTMLDailyTrendItem struct {
+	DayLabel    string
+	Events      int
+	Remasters   int
+	Sysinstalls int
+	NewMachines int
+}
+
 type HTMLTopRemasterItem struct {
 	ShortID          string
 	Country          string
@@ -503,7 +546,10 @@ type HTMLSummaryView struct {
 	Tables            []HTMLTableCard
 	Authors           []HTMLAuthorSummaryItem
 	Artisans          []HTMLAuthorSummaryItem // Compatibility
+	WorldMapSVG       template.HTML
 	WeeklyGrowth      []HTMLWeeklyTrendItem
+	WeeklyGrowthSVG   template.HTML
+	DailyGrowth       []HTMLDailyTrendItem
 	TopRemasters      []HTMLTopRemasterItem
 	RecentEvents      []HTMLRecentEventItem
 	RecentSysinstalls []HTMLRecentEventItem
@@ -686,6 +732,466 @@ func buildActiveFilterChips(f CensusFilter) []HTMLActiveFilterChip {
 	return chips
 }
 
+func lerpByte(a, b uint8, t float64) uint8 {
+	v := float64(a) + (float64(b)-float64(a))*t
+	if v <= 0 {
+		return 0
+	}
+	if v >= 255 {
+		return 255
+	}
+	return uint8(math.Round(v))
+}
+
+func choroplethColor(count, maxCount int) string {
+	if count <= 0 {
+		return "#162236"
+	}
+	var t float64
+	if maxCount <= 1 {
+		t = 1.0
+	} else {
+		t = math.Log(float64(count)) / math.Log(float64(maxCount))
+		if t < 0 {
+			t = 0
+		}
+		if t > 1 {
+			t = 1
+		}
+	}
+	// 4-stop dark-theme cyan ramp: #0e4a70 -> #0284c7 -> #38bdf8 -> #bae6fd
+	type rgb struct{ r, g, b uint8 }
+	stops := []rgb{
+		{14, 74, 112},
+		{2, 132, 199},
+		{56, 189, 248},
+		{186, 230, 253},
+	}
+	scaled := t * float64(len(stops)-1)
+	idx := int(math.Floor(scaled))
+	if idx >= len(stops)-1 {
+		last := stops[len(stops)-1]
+		return fmt.Sprintf("#%02x%02x%02x", last.r, last.g, last.b)
+	}
+	frac := scaled - float64(idx)
+	c0, c1 := stops[idx], stops[idx+1]
+	return fmt.Sprintf("#%02x%02x%02x",
+		lerpByte(c0.r, c1.r, frac),
+		lerpByte(c0.g, c1.g, frac),
+		lerpByte(c0.b, c1.b, frac))
+}
+
+func renderWorldMapSVG(byCountry map[string]int, totalEvents int, curFilter CensusFilter) template.HTML {
+	if totalEvents <= 0 || len(parsedWorldMap.Countries) == 0 {
+		return ""
+	}
+
+	normCounts := make(map[string]int, len(byCountry))
+	maxCount := 0
+	activeCountries := 0
+	xxCount := 0
+	for rawCode, cnt := range byCountry {
+		if cnt <= 0 {
+			continue
+		}
+		code := strings.ToUpper(strings.TrimSpace(rawCode))
+		if code == "" || code == "XX" {
+			xxCount += cnt
+			continue
+		}
+		normCounts[code] += cnt
+	}
+	for _, cnt := range normCounts {
+		activeCountries++
+		if cnt > maxCount {
+			maxCount = cnt
+		}
+	}
+	if maxCount == 0 {
+		maxCount = 1
+	}
+
+	svgW := parsedWorldMap.Width
+	svgH := parsedWorldMap.Height + 36.0
+	legendY := parsedWorldMap.Height + 21.0
+
+	var b strings.Builder
+	b.Grow(110 * 1024)
+	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" class="world-map-svg" viewBox="0 0 %.0f %.0f" role="img" aria-label="World distribution choropleth map">`, svgW, svgH)
+	b.WriteString(`<defs><linearGradient id="world-heat-grad" x1="0%" y1="0%" x2="100%" y2="0%">`)
+	b.WriteString(`<stop offset="0%" stop-color="#0e4a70"/>`)
+	b.WriteString(`<stop offset="35%" stop-color="#0284c7"/>`)
+	b.WriteString(`<stop offset="72%" stop-color="#38bdf8"/>`)
+	b.WriteString(`<stop offset="100%" stop-color="#bae6fd"/>`)
+	b.WriteString(`</linearGradient></defs>`)
+
+	// Robinson globe ocean & graticule
+	if parsedWorldMap.Outline != "" {
+		fmt.Fprintf(&b, `<path class="map-ocean" d="%s" fill="rgba(15, 23, 42, 0.55)" stroke="rgba(148, 163, 184, 0.18)" stroke-width="1"/>`, parsedWorldMap.Outline)
+	}
+	if parsedWorldMap.Graticule != "" {
+		fmt.Fprintf(&b, `<path class="map-graticule" d="%s" fill="none" stroke="rgba(148, 163, 184, 0.09)" stroke-width="0.8" stroke-dasharray="3 3"/>`, parsedWorldMap.Graticule)
+	}
+
+	formatTooltip := func(code, name string, cnt int) string {
+		flag := countryToFlag(code)
+		prefix := name + " (" + code + ")"
+		if flag != "" {
+			prefix = flag + " " + prefix
+		}
+		if cnt <= 0 {
+			return prefix + " — 0 events"
+		}
+		pct := (float64(cnt) / float64(totalEvents)) * 100.0
+		word := "events"
+		if cnt == 1 {
+			word = "event"
+		}
+		return fmt.Sprintf("%s — %d %s (%.1f%%)", prefix, cnt, word, pct)
+	}
+
+	// Layer 1: Inactive country polygons
+	for _, c := range parsedWorldMap.Countries {
+		if normCounts[c.Code] > 0 || strings.EqualFold(curFilter.Country, c.Code) {
+			continue
+		}
+		fmt.Fprintf(&b, `<path class="map-country inactive" data-country="%s" d="%s" fill="#162236" stroke="#293b54" stroke-width="0.55"><title>%s</title></path>`,
+			c.Code, c.Path, template.HTMLEscapeString(formatTooltip(c.Code, c.Name, 0)))
+	}
+
+	// Layer 2: Active (unselected) country polygons, clickable to filter
+	var selectedPolys []worldMapCountry
+	for _, c := range parsedWorldMap.Countries {
+		cnt := normCounts[c.Code]
+		isSelected := strings.EqualFold(curFilter.Country, c.Code)
+		if isSelected {
+			selectedPolys = append(selectedPolys, c)
+			continue
+		}
+		if cnt <= 0 {
+			continue
+		}
+		filterURL, _ := toggleFilterURL(curFilter, "country", c.Code)
+		fill := choroplethColor(cnt, maxCount)
+		fmt.Fprintf(&b, `<a href="%s" class="map-country-link"><path class="map-country active" data-country="%s" d="%s" fill="%s" stroke="#0f172a" stroke-width="0.65"><title>%s</title></path></a>`,
+			template.HTMLEscapeString(filterURL), c.Code, c.Path, fill, template.HTMLEscapeString(formatTooltip(c.Code, c.Name, cnt)))
+	}
+
+	// Layer 3: Active microstates / small islands (circles)
+	for _, pt := range parsedWorldMap.Points {
+		cnt := normCounts[pt.Code]
+		isSelected := strings.EqualFold(curFilter.Country, pt.Code)
+		if cnt <= 0 && !isSelected {
+			continue
+		}
+		filterURL, _ := toggleFilterURL(curFilter, "country", pt.Code)
+		fill := choroplethColor(cnt, maxCount)
+		stroke := "#0f172a"
+		sw := "1.1"
+		r := "3.6"
+		if isSelected {
+			fill = "#f97316"
+			stroke = "#f8fafc"
+			sw = "1.6"
+			r = "4.8"
+		}
+		fmt.Fprintf(&b, `<a href="%s" class="map-country-link"><circle class="map-point active" data-country="%s" cx="%.1f" cy="%.1f" r="%s" fill="%s" stroke="%s" stroke-width="%s"><title>%s</title></circle></a>`,
+			template.HTMLEscapeString(filterURL), pt.Code, pt.X, pt.Y, r, fill, stroke, sw, template.HTMLEscapeString(formatTooltip(pt.Code, pt.Name, cnt)))
+	}
+
+	// Layer 4: Currently filtered country drawn on top with crisp highlight
+	for _, c := range selectedPolys {
+		cnt := normCounts[c.Code]
+		filterURL, _ := toggleFilterURL(curFilter, "country", c.Code)
+		fmt.Fprintf(&b, `<a href="%s" class="map-country-link"><path class="map-country active selected" data-country="%s" d="%s" fill="#f97316" stroke="#f8fafc" stroke-width="1.3"><title>%s</title></path></a>`,
+			template.HTMLEscapeString(filterURL), c.Code, c.Path, template.HTMLEscapeString(formatTooltip(c.Code, c.Name, cnt)))
+	}
+
+	// Bottom summary & logarithmic colorbar
+	countryWord := "countries"
+	if activeCountries == 1 {
+		countryWord = "country"
+	}
+	summaryLabel := fmt.Sprintf("Active in %d %s • Click a country to filter", activeCountries, countryWord)
+	if xxCount > 0 {
+		summaryLabel += fmt.Sprintf(" (unmapped XX: %d)", xxCount)
+	}
+	fmt.Fprintf(&b, `<text x="20" y="%.1f" fill="#94a3b8" font-size="12">%s</text>`,
+		legendY, template.HTMLEscapeString(summaryLabel))
+
+	if activeCountries > 0 {
+		fmt.Fprintf(&b, `<text x="728" y="%.1f" text-anchor="end" fill="#94a3b8" font-size="11.5">Events (log):</text>`, legendY)
+		fmt.Fprintf(&b, `<text x="748" y="%.1f" text-anchor="end" fill="#cbd5e1" font-size="11.5">1</text>`, legendY)
+		fmt.Fprintf(&b, `<rect x="754" y="%.1f" width="160" height="10" rx="5" fill="url(#world-heat-grad)" stroke="#334155" stroke-width="1"/>`, legendY-9.0)
+		fmt.Fprintf(&b, `<text x="920" y="%.1f" text-anchor="start" fill="#cbd5e1" font-size="11.5" font-weight="600">%d</text>`, legendY, maxCount)
+	}
+
+	b.WriteString(`</svg>`)
+	return template.HTML(b.String())
+}
+
+func niceWeeklyAxisScale(maxVal int) (int, int) {
+	if maxVal <= 0 {
+		return 10, 2
+	}
+	padded := int(math.Ceil(float64(maxVal) * 1.08))
+	if padded <= maxVal {
+		padded = maxVal + 1
+	}
+	for mag := 1; ; mag *= 10 {
+		for _, mult := range []int{1, 2, 5} {
+			step := mult * mag
+			if step <= 0 {
+				continue
+			}
+			ticks := (padded + step - 1) / step
+			if ticks <= 8 {
+				if ticks < 2 {
+					ticks = 2
+				}
+				return ticks * step, step
+			}
+		}
+	}
+}
+
+func formatShortWeekRange(ws, we string, includeYear bool) string {
+	tStart, errS := time.Parse("2006-01-02", ws)
+	tEnd, errE := time.Parse("2006-01-02", we)
+	if errS != nil || errE != nil {
+		return ws + " .. " + we
+	}
+	yearSuffix := ""
+	if includeYear || tStart.Year() != tEnd.Year() {
+		yearSuffix = fmt.Sprintf(" '%02d", tEnd.Year()%100)
+	}
+	if tStart.Year() == tEnd.Year() && tStart.Month() == tEnd.Month() {
+		return fmt.Sprintf("%d–%d %s%s", tStart.Day(), tEnd.Day(), tEnd.Format("Jan"), yearSuffix)
+	}
+	return fmt.Sprintf("%d %s–%d %s%s", tStart.Day(), tStart.Format("Jan"), tEnd.Day(), tEnd.Format("Jan"), yearSuffix)
+}
+
+func renderWeeklyGrowthSVG(weeks []WeeklyTrendItem, todayUTC string) template.HTML {
+	n := len(weeks)
+	if n == 0 {
+		return ""
+	}
+
+	maxVal := 0
+	for _, w := range weeks {
+		if w.Events > maxVal {
+			maxVal = w.Events
+		}
+		if sum := w.Remasters + w.Sysinstalls; sum > maxVal {
+			maxVal = sum
+		}
+		if w.NewMachines > maxVal {
+			maxVal = w.NewMachines
+		}
+	}
+	axisMax, step := niceWeeklyAxisScale(maxVal)
+
+	const (
+		svgW       = 1060.0
+		svgH       = 446.0
+		plotLeft   = 68.0
+		plotRight  = 1036.0
+		plotTop    = 48.0
+		plotBottom = 364.0
+		plotW      = plotRight - plotLeft
+		plotH      = plotBottom - plotTop
+	)
+
+	yFor := func(v int) float64 {
+		if v <= 0 {
+			return plotBottom
+		}
+		if v >= axisMax {
+			return plotTop
+		}
+		return plotBottom - (float64(v)/float64(axisMax))*plotH
+	}
+
+	multiYear := len(weeks[0].WeekStart) >= 4 && len(weeks[n-1].WeekEnd) >= 4 &&
+		weeks[0].WeekStart[:4] != weeks[n-1].WeekEnd[:4]
+
+	slotW := plotW / float64(n)
+	barW := slotW * 0.58
+	if barW > 76 {
+		barW = 76
+	}
+	if barW < 6 {
+		barW = 6
+	}
+	labelStride := 1
+	if n > 24 {
+		labelStride = (n + 17) / 18
+	}
+
+	var b strings.Builder
+	b.Grow(4096 + n*512)
+	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" class="weekly-chart-svg" viewBox="0 0 %.0f %.0f" role="img" aria-label="Weekly Growth chart">`, svgW, svgH)
+
+	// Top legend strip (never overlaps tall bars)
+	fmt.Fprintf(&b, `<g class="chart-legend" transform="translate(%.1f, 6)">`, plotLeft)
+	b.WriteString(`<rect x="0" y="0" width="388" height="28" rx="6" fill="rgba(15, 23, 42, 0.72)" stroke="#334155" stroke-width="1"/>`)
+	b.WriteString(`<line x1="12" y1="14" x2="36" y2="14" stroke="#f97316" stroke-width="2.8" stroke-linecap="round"/>`)
+	b.WriteString(`<circle cx="24" cy="14" r="4.5" fill="#f97316" stroke="#0f172a" stroke-width="1.2"/>`)
+	b.WriteString(`<text x="44" y="18" fill="#e2e8f0" font-size="12.5" font-weight="500">New Machines</text>`)
+	b.WriteString(`<rect x="150" y="8.5" width="20" height="11" rx="2.5" fill="#1f82a8"/>`)
+	b.WriteString(`<text x="177" y="18" fill="#e2e8f0" font-size="12.5" font-weight="500">Remasters</text>`)
+	b.WriteString(`<rect x="262" y="8.5" width="20" height="11" rx="2.5" fill="#52b8d8"/>`)
+	b.WriteString(`<text x="289" y="18" fill="#e2e8f0" font-size="12.5" font-weight="500">Sysinstalls</text>`)
+	b.WriteString(`</g>`)
+
+	// Vertical gridlines per week
+	for i := 0; i < n; i++ {
+		cx := plotLeft + (float64(i)+0.5)*slotW
+		fmt.Fprintf(&b, `<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="rgba(148, 163, 184, 0.12)" stroke-width="1"/>`,
+			cx, plotTop, cx, plotBottom)
+	}
+
+	// Horizontal gridlines and Y-axis ticks
+	for tick := 0; tick <= axisMax; tick += step {
+		y := yFor(tick)
+		fmt.Fprintf(&b, `<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="rgba(148, 163, 184, 0.18)" stroke-width="1"/>`,
+			plotLeft, y, plotRight, y)
+		fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" text-anchor="end" fill="#cbd5e1" font-size="12.5">%d</text>`,
+			plotLeft-10, y+4.5, tick)
+	}
+
+	// Y-axis rotated title
+	fmt.Fprintf(&b, `<text x="16" y="%.1f" text-anchor="middle" fill="#94a3b8" font-size="12.5" transform="rotate(-90 16 %.1f)">Events / Machines</text>`,
+		(plotTop+plotBottom)/2, (plotTop+plotBottom)/2)
+
+	// Axes spines
+	fmt.Fprintf(&b, `<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="#475569" stroke-width="1.2"/>`,
+		plotLeft, plotTop, plotLeft, plotBottom)
+
+	// Stacked bars (Remasters bottom, Sysinstalls top) + total Events above bar
+	barTopYs := make([]float64, n)
+	var partialRangeLabel string
+	for i, w := range weeks {
+		cx := plotLeft + (float64(i)+0.5)*slotW
+		bx := cx - barW/2
+
+		remY := yFor(w.Remasters)
+		remH := plotBottom - remY
+		sysTopVal := w.Remasters + w.Sysinstalls
+		sysY := yFor(sysTopVal)
+		sysH := remY - sysY
+		topVal := sysTopVal
+		if w.Events > topVal {
+			topVal = w.Events
+		}
+		topY := yFor(topVal)
+		barTopYs[i] = topY
+
+		tooltip := fmt.Sprintf("%s .. %s — Events: %d (Remasters: %d, Sysinstalls: %d, New Machines: %d)",
+			w.WeekStart, w.WeekEnd, w.Events, w.Remasters, w.Sysinstalls, w.NewMachines)
+		fmt.Fprintf(&b, `<g class="week-bar"><title>%s</title>`, template.HTMLEscapeString(tooltip))
+
+		if remH > 0 {
+			fmt.Fprintf(&b, `<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="#1f82a8"/>`,
+				bx, remY, barW, remH)
+		}
+		if sysH > 0 {
+			fmt.Fprintf(&b, `<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="#52b8d8"/>`,
+				bx, sysY, barW, sysH)
+		}
+		if remH > 1 && sysH > 1 {
+			fmt.Fprintf(&b, `<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="#1e293b" stroke-width="1.2"/>`,
+				bx, remY, bx+barW, remY)
+		}
+		if w.Events > sysTopVal {
+			otherH := sysY - topY
+			if otherH > 0 {
+				fmt.Fprintf(&b, `<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="#64748b"/>`,
+					bx, topY, barW, otherH)
+			}
+		}
+
+		if slotW >= 26 {
+			fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" text-anchor="middle" fill="#f8fafc" font-size="12.5" font-weight="700">%d</text>`,
+				cx, topY-8, w.Events)
+		}
+		b.WriteString(`</g>`)
+
+		// X-axis tick & short week label
+		isPartial := todayUTC != "" && todayUTC >= w.WeekStart && todayUTC <= w.WeekEnd
+		shortLbl := formatShortWeekRange(w.WeekStart, w.WeekEnd, multiYear)
+		if isPartial {
+			partialRangeLabel = shortLbl
+			shortLbl += "*"
+		}
+		fmt.Fprintf(&b, `<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="#475569" stroke-width="1"/>`,
+			cx, plotBottom, cx, plotBottom+5)
+		if i%labelStride == 0 || i == n-1 {
+			lx := cx + 6
+			ly := plotBottom + 17
+			fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" text-anchor="end" fill="#cbd5e1" font-size="12" transform="rotate(-22 %.1f %.1f)">%s</text>`,
+				lx, ly, lx, ly, template.HTMLEscapeString(shortLbl))
+		}
+	}
+
+	// Bottom X-axis spine
+	fmt.Fprintf(&b, `<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="#475569" stroke-width="1.2"/>`,
+		plotLeft, plotBottom, plotRight, plotBottom)
+
+	// Overlaid New Machines line
+	if n > 1 {
+		var pathBuf strings.Builder
+		for i, w := range weeks {
+			cx := plotLeft + (float64(i)+0.5)*slotW
+			cy := yFor(w.NewMachines)
+			if i == 0 {
+				fmt.Fprintf(&pathBuf, "M %.1f %.1f", cx, cy)
+			} else {
+				fmt.Fprintf(&pathBuf, " L %.1f %.1f", cx, cy)
+			}
+		}
+		fmt.Fprintf(&b, `<path d="%s" fill="none" stroke="#f97316" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`,
+			pathBuf.String())
+	}
+
+	// New Machines circle markers and pill value badges
+	for i, w := range weeks {
+		cx := plotLeft + (float64(i)+0.5)*slotW
+		cy := yFor(w.NewMachines)
+		tip := fmt.Sprintf("%s .. %s — New Machines: %d", w.WeekStart, w.WeekEnd, w.NewMachines)
+		fmt.Fprintf(&b, `<g class="week-machines"><title>%s</title>`, template.HTMLEscapeString(tip))
+		fmt.Fprintf(&b, `<circle cx="%.1f" cy="%.1f" r="5.2" fill="#f97316" stroke="#0f172a" stroke-width="1.6"/>`, cx, cy)
+
+		if slotW >= 30 {
+			numStr := strconv.Itoa(w.NewMachines)
+			pillW := float64(len(numStr))*7.2 + 11.0
+			pillH := 17.0
+			badgeCY := cy + 19.0
+			if badgeCY+pillH/2 > plotBottom-3 {
+				badgeCY = cy - 19.0
+			}
+			// Guard against overlapping the Events total label above the bar
+			eventsBaseline := barTopYs[i] - 8.0
+			if math.Abs((badgeCY+4.0)-eventsBaseline) < 14.0 {
+				badgeCY = barTopYs[i] - 26.0
+			}
+			fmt.Fprintf(&b, `<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="4" fill="rgba(15, 23, 42, 0.90)" stroke="rgba(249, 115, 22, 0.65)" stroke-width="1"/>`,
+				cx-pillW/2, badgeCY-pillH/2, pillW, pillH)
+			fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" text-anchor="middle" fill="#fb923c" font-size="11" font-weight="700">%s</text>`,
+				cx, badgeCY+3.8, numStr)
+		}
+		b.WriteString(`</g>`)
+	}
+
+	if partialRangeLabel != "" {
+		fmt.Fprintf(&b, `<text x="%.1f" y="438" text-anchor="end" fill="#94a3b8" font-size="11.5" font-style="italic">*Week %s in progress (UTC)</text>`,
+			plotRight, template.HTMLEscapeString(partialRangeLabel))
+	}
+
+	b.WriteString(`</svg>`)
+	return template.HTML(b.String())
+}
+
 func renderHTMLSummary(s CensusSummary) string {
 	var curFilter CensusFilter
 	if s.Filters != nil {
@@ -826,6 +1332,14 @@ func renderHTMLSummary(s CensusSummary) string {
 		}
 	}
 
+	todayUTC := ""
+	if len(s.DailyGrowth) >= 2 && s.DailyGrowth[1].Date != "" {
+		todayUTC = s.DailyGrowth[1].Date
+	} else {
+		todayUTC = time.Now().UTC().Format("2006-01-02")
+	}
+	worldMapSVG := renderWorldMapSVG(s.ByCountry, s.TotalEvents, curFilter)
+	weeklySVG := renderWeeklyGrowthSVG(s.WeeklyGrowth, todayUTC)
 	weeklyItems := make([]HTMLWeeklyTrendItem, 0, len(s.WeeklyGrowth))
 	for _, w := range s.WeeklyGrowth {
 		weeklyItems = append(weeklyItems, HTMLWeeklyTrendItem{
@@ -834,6 +1348,25 @@ func renderHTMLSummary(s CensusSummary) string {
 			Remasters:   w.Remasters,
 			Sysinstalls: w.Sysinstalls,
 			NewMachines: w.NewMachines,
+		})
+	}
+
+	dailyItems := make([]HTMLDailyTrendItem, 0, len(s.DailyGrowth))
+	for _, d := range s.DailyGrowth {
+		dayLabel := d.Label
+		if d.Date != "" {
+			if dayLabel != "" {
+				dayLabel = fmt.Sprintf("%s (%s)", d.Label, d.Date)
+			} else {
+				dayLabel = d.Date
+			}
+		}
+		dailyItems = append(dailyItems, HTMLDailyTrendItem{
+			DayLabel:    dayLabel,
+			Events:      d.Events,
+			Remasters:   d.Remasters,
+			Sysinstalls: d.Sysinstalls,
+			NewMachines: d.NewMachines,
 		})
 	}
 
@@ -902,7 +1435,10 @@ func renderHTMLSummary(s CensusSummary) string {
 		Tables:            tables,
 		Authors:           authorItems,
 		Artisans:          authorItems,
+		WorldMapSVG:       worldMapSVG,
 		WeeklyGrowth:      weeklyItems,
+		WeeklyGrowthSVG:   weeklySVG,
+		DailyGrowth:       dailyItems,
 		TopRemasters:      topRemasterItems,
 		RecentEvents:      recentItems,
 		RecentSysinstalls: recentSysinstalls,

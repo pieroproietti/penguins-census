@@ -157,6 +157,15 @@ type WeeklyTrendItem struct {
 	NewMachines int    `json:"new_machines"`
 }
 
+type DailyTrendItem struct {
+	Label       string `json:"label"`
+	Date        string `json:"date"`
+	Events      int    `json:"events"`
+	Remasters   int    `json:"remasters"`
+	Sysinstalls int    `json:"sysinstalls"`
+	NewMachines int    `json:"new_machines"`
+}
+
 type TopRemasterItem struct {
 	ParentID       string `json:"parent_id"`
 	Country        string `json:"country"`
@@ -208,6 +217,7 @@ type CensusSummary struct {
 	RecentRemasters   []RecentEvent        `json:"recent_remasters"`
 	TopInstallations  []TopInstallation    `json:"top_installations"`
 	WeeklyGrowth      []WeeklyTrendItem    `json:"weekly_growth,omitempty"`
+	DailyGrowth       []DailyTrendItem     `json:"daily_growth,omitempty"`
 	TopRemasters      []TopRemasterItem    `json:"top_remasters,omitempty"`
 	Authors           []AuthorProfile      `json:"authors,omitempty"`
 	Artisans          []AuthorProfile      `json:"artisans,omitempty"` // Compatibility alias

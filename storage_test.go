@@ -86,13 +86,16 @@ func TestResetCensusData(t *testing.T) {
 		t.Fatalf("resetCensusData failed: %v", err)
 	}
 
-	// Verify file is truncated to 0 bytes and GET returns 0 counts
+	// Verify file is truncated to 0 bytes, reload in-memory store, and verify GET returns 0 counts
 	info, err := os.Stat(dataFile)
 	if err != nil {
 		t.Fatalf("stat failed after reset: %v", err)
 	}
 	if info.Size() != 0 {
 		t.Fatalf("expected 0 bytes after reset, got %d", info.Size())
+	}
+	if err := srv.Reload(); err != nil {
+		t.Fatalf("Reload after reset failed: %v", err)
 	}
 
 	reqGet := httptest.NewRequest(http.MethodGet, "/api/census?format=json", nil)
@@ -306,9 +309,6 @@ func TestTopInstallationsRankingAndDeduplication(t *testing.T) {
 	tmpDir := t.TempDir()
 	dataFile := filepath.Join(tmpDir, "census.jsonl")
 
-	srv := NewCensusServer(dataFile, "")
-	defer srv.Close()
-
 	events := []string{
 		`{"timestamp":"2026-10-21T09:00:00Z","uuid":"u1","country":"IT","eggs_version":"v26.10.21","action":"sysinstall","distro":{"id":"openkylin"},"system":{"arch":"amd64","desktop":"cli"}}`,
 		`{"timestamp":"2026-10-21T09:01:00Z","uuid":"u1","country":"IT","eggs_version":"v26.10.21","action":"sysinstall","distro":{"id":"openkylin"},"system":{"arch":"amd64","desktop":"cli"}}`,
@@ -323,6 +323,9 @@ func TestTopInstallationsRankingAndDeduplication(t *testing.T) {
 	if err := os.WriteFile(dataFile, []byte(content), 0640); err != nil {
 		t.Fatalf("failed to write dataFile: %v", err)
 	}
+
+	srv := NewCensusServer(dataFile, "")
+	defer srv.Close()
 
 	// 1. Verify JSON summary
 	reqJSON := httptest.NewRequest(http.MethodGet, "/api/census?format=json", nil)
@@ -633,9 +636,92 @@ func TestWeeklyGrowthAndTopRemasters(t *testing.T) {
 	}
 
 	txtOut := renderTextSummary(sum)
-	for _, want := range []string{"### Weekly Growth", "### Top Remasters by Downstream Installs", "2026-10-19 .. 2026-10-25", "rem-uuid"} {
+	for _, want := range []string{"### Weekly Growth", "### Daily Growth", "### Top Remasters by Downstream Installs", "2026-10-19 .. 2026-10-25", "rem-uuid"} {
 		if !strings.Contains(txtOut, want) {
 			t.Errorf("expected text output to contain %q", want)
 		}
+	}
+}
+
+func TestDailyGrowthYesterdayAndToday(t *testing.T) {
+	refNow := time.Date(2026, 12, 19, 16, 0, 0, 0, time.UTC)
+
+	raw := []CensusRecord{
+		// Earlier day (2026-12-10): uuid-old seen here first, should NOT count as new machine yesterday or today
+		{Timestamp: "2026-12-10T10:00:00Z", Country: "IT", UUID: "uuid-old", Action: "remaster", Distro: DistroInfo{ID: "debian"}},
+		// Yesterday (2026-12-18): 3 events (1 remaster on uuid-old, 1 remaster on uuid-y1, 1 sysinstall on uuid-y2) -> 2 new machines
+		{Timestamp: "2026-12-18T08:30:00Z", Country: "IT", UUID: "uuid-old", Action: "remaster", Distro: DistroInfo{ID: "debian"}},
+		{Timestamp: "2026-12-18T12:00:00Z", Country: "IT", UUID: "uuid-y1", Action: "remaster", Distro: DistroInfo{ID: "ubuntu"}},
+		{Timestamp: "2026-12-18T23:59:59Z", Country: "DE", UUID: "uuid-y2", ParentID: "uuid-y1", Action: "sysinstall", Distro: DistroInfo{ID: "ubuntu"}},
+		// Today (2026-12-19): 2 events (1 sysinstall on uuid-y1 seen yesterday, 1 sysinstall on uuid-t1 new today) -> 1 new machine
+		{Timestamp: "2026-12-19T00:05:00Z", Country: "IT", UUID: "uuid-y1", Action: "sysinstall", Distro: DistroInfo{ID: "ubuntu"}},
+		{Timestamp: "2026-12-19T14:20:00Z", Country: "IT", UUID: "uuid-t1", ParentID: "uuid-y1", Action: "sysinstall", Distro: DistroInfo{ID: "debian"}},
+	}
+
+	indexed := make([]indexedCensusRecord, 0, len(raw))
+	for _, r := range raw {
+		indexed = append(indexed, newIndexedCensusRecord(r))
+	}
+
+	sum := summarizeIndexedRecordsAt(indexed, nil, nil, CensusFilter{}, refNow)
+	if len(sum.DailyGrowth) != 2 {
+		t.Fatalf("expected 2 daily growth rows (Yesterday, Today), got %d", len(sum.DailyGrowth))
+	}
+
+	y := sum.DailyGrowth[0]
+	if y.Label != "Yesterday" || y.Date != "2026-12-18" || y.Events != 3 || y.Remasters != 2 || y.Sysinstalls != 1 || y.NewMachines != 2 {
+		t.Errorf("unexpected Yesterday row: %+v", y)
+	}
+
+	td := sum.DailyGrowth[1]
+	if td.Label != "Today" || td.Date != "2026-12-19" || td.Events != 2 || td.Remasters != 0 || td.Sysinstalls != 2 || td.NewMachines != 1 {
+		t.Errorf("unexpected Today row: %+v", td)
+	}
+
+	// Verify HTML placement: #daily-growth appears right after #weekly-growth and before #top-remasters
+	htmlOut := renderHTMLSummary(sum)
+	weeklyIdx := strings.Index(htmlOut, `id="weekly-growth"`)
+	dailyIdx := strings.Index(htmlOut, `id="daily-growth"`)
+	topRemIdx := strings.Index(htmlOut, `id="top-remasters"`)
+	if weeklyIdx == -1 || dailyIdx == -1 || topRemIdx == -1 {
+		t.Fatalf("missing section IDs in HTML: weekly=%d daily=%d top-remasters=%d", weeklyIdx, dailyIdx, topRemIdx)
+	}
+	if !(weeklyIdx < dailyIdx && dailyIdx < topRemIdx) {
+		t.Errorf("expected section order weekly-growth (%d) < daily-growth (%d) < top-remasters (%d)", weeklyIdx, dailyIdx, topRemIdx)
+	}
+	for _, want := range []string{"Yesterday (2026-12-18)", "Today (2026-12-19)", `id="yesterday"`, `id="today"`} {
+		if !strings.Contains(htmlOut, want) {
+			t.Errorf("expected HTML output to contain %q", want)
+		}
+	}
+
+	// Verify text/markdown placement: ### Daily Growth appears after ### Weekly Growth and before ### Top Remasters
+	txtOut := renderTextSummary(sum)
+	txtWeeklyIdx := strings.Index(txtOut, "### Weekly Growth")
+	txtDailyIdx := strings.Index(txtOut, "### Daily Growth")
+	txtTopRemIdx := strings.Index(txtOut, "### Top Remasters by Downstream Installs")
+	if !(txtWeeklyIdx != -1 && txtWeeklyIdx < txtDailyIdx && txtDailyIdx < txtTopRemIdx) {
+		t.Errorf("expected text section order Weekly Growth (%d) < Daily Growth (%d) < Top Remasters (%d)", txtWeeklyIdx, txtDailyIdx, txtTopRemIdx)
+	}
+	for _, want := range []string{"Yesterday (2026-12-18)", "Today (2026-12-19)"} {
+		if !strings.Contains(txtOut, want) {
+			t.Errorf("expected text output to contain %q", want)
+		}
+	}
+
+	// Verify query cache invalidates across UTC midnight rollover
+	srv := &CensusServer{
+		queryCache:    make(map[string]cachedResponse),
+		queryCacheTTL: 10 * time.Minute,
+		cacheVersion:  1,
+	}
+	beforeMidnight := time.Date(2026, 12, 18, 23, 58, 0, 0, time.UTC)
+	afterMidnight := time.Date(2026, 12, 19, 0, 1, 0, 0, time.UTC)
+	srv.putCachedQueryResponse("format=json", cachedResponse{body: []byte("{}"), createdAt: beforeMidnight}, 1)
+	if _, ok := srv.getCachedQueryResponse("format=json", beforeMidnight.Add(time.Minute)); !ok {
+		t.Errorf("expected cache hit before UTC midnight")
+	}
+	if _, ok := srv.getCachedQueryResponse("format=json", afterMidnight); ok {
+		t.Errorf("expected cache miss after UTC midnight rollover")
 	}
 }

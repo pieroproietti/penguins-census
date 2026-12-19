@@ -19,9 +19,9 @@
       <a class="btn" href="https://penguins-eggs.net" target="_blank" rel="noopener">Home</a>
       <!--a class="btn" href="/api/community">🐧 Authors</a-->
       <a class="btn" href="{{.LatestReleaseURL}}" target="_blank" rel="noopener noreferrer" title="Latest Penguins Eggs release on GitHub{{if .HasLatestDownloads}} ({{.LatestDownloads}} downloads){{end}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>{{if .LatestVersion}}Latest: {{.LatestVersion}}{{else}}Latest Release{{end}}{{if .HasLatestDownloads}}<span class="btn-badge" title="{{.LatestDownloads}} downloads on GitHub"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>{{.LatestDownloads}}</span>{{end}}</a>
-      <a class="btn" href="https://github.com/pieroproietti/penguins-eggs/releases/tag/naked-2026-12-16">🐧 Naked ISOs</a>
-      <a class="btn" href="{{.TxtFormatURL}}">Plain Text / Markdown</a>
-      <a class="btn" href="{{.JSONFormatURL}}">Raw JSON</a>
+      <!--a class="btn" href="https://github.com/pieroproietti/penguins-eggs/releases/tag/naked-2026-12-16">🐧 Naked ISOs</a-->
+      <!--a class="btn" href="{{.TxtFormatURL}}">Plain Text / Markdown</a-->
+      <!--a class="btn" href="{{.JSONFormatURL}}">Raw JSON</a-->
     </div>
   </header>
 
@@ -154,13 +154,33 @@
     {{end}}
   </div>
 
-  {{if .WeeklyGrowth}}
+  {{if .WorldMapSVG}}
+  <section class="panel" id="world-map">
+    <span id="map" class="anchor-alias"></span>
+    <h2><a href="#world-map" class="anchor-link">World Map</a></h2>
+    <div class="world-map-wrap">
+      {{.WorldMapSVG}}
+    </div>
+  </section>
+  {{end}}
+
+  {{if .WeeklyGrowthSVG}}
   <section class="panel" id="weekly-growth">
     <h2><a href="#weekly-growth" class="anchor-link">Weekly Growth</a></h2>
+    <div class="weekly-chart-wrap">
+      {{.WeeklyGrowthSVG}}
+    </div>
+  </section>
+  {{end}}
+
+  {{if .DailyGrowth}}
+  <section class="panel" id="daily-growth">
+    <span id="yesterday-today" class="anchor-alias"></span><span id="yesterday" class="anchor-alias"></span><span id="today" class="anchor-alias"></span>
+    <h2><a href="#daily-growth" class="anchor-link">Daily Growth</a></h2>
     <table>
       <thead>
         <tr>
-          <th>Week</th>
+          <th>Day</th>
           <th class="num">Events</th>
           <th class="num">Remasters</th>
           <th class="num">Sysinstalls</th>
@@ -168,9 +188,9 @@
         </tr>
       </thead>
       <tbody>
-        {{range .WeeklyGrowth}}
+        {{range .DailyGrowth}}
         <tr>
-          <td>{{.WeekRange}}</td>
+          <td>{{.DayLabel}}</td>
           <td class="num">{{.Events}}</td>
           <td class="num">{{.Remasters}}</td>
           <td class="num">{{.Sysinstalls}}</td>

@@ -330,9 +330,62 @@ th {
 
 #recent-remasters,
 #recent-sysinstalls,
+#world-map,
 #weekly-growth,
+#daily-growth,
 #top-remasters {
   margin-bottom: 1.75rem;
+}
+
+.world-map-wrap {
+  width: 100%;
+  overflow-x: auto;
+  padding-top: 0.25rem;
+}
+
+.world-map-svg {
+  display: block;
+  width: 100%;
+  min-width: 560px;
+  height: auto;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.world-map-svg .map-country.active,
+.world-map-svg .map-point.active {
+  cursor: pointer;
+  transition: filter 0.15s ease, stroke 0.15s ease;
+}
+
+.world-map-svg .map-country-link:hover .map-country.active,
+.world-map-svg .map-country-link:hover .map-point.active {
+  filter: brightness(1.25);
+  stroke: #f8fafc;
+  stroke-width: 1.1px;
+}
+
+.weekly-chart-wrap {
+  width: 100%;
+  overflow-x: auto;
+  padding-top: 0.25rem;
+}
+
+.weekly-chart-svg {
+  display: block;
+  width: 100%;
+  min-width: 560px;
+  height: auto;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.weekly-chart-svg .week-bar:hover rect {
+  filter: brightness(1.12);
+}
+
+.weekly-chart-svg .week-machines:hover circle {
+  r: 6.5px;
 }
 
 .empty {

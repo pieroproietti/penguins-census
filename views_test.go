@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"encoding/xml"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -149,9 +151,6 @@ func TestCensusFormatsAndFallbacks(t *testing.T) {
 				"Since 22 October 2026",
 				"https://penguins-eggs.net",
 				"Home",
-				"🐧 Isos",
-				"Plain Text / Markdown",
-				"Raw JSON",
 				"Total Events",
 				"Unique Machines",
 				"Remasters",
@@ -625,8 +624,6 @@ func TestInteractiveCensusFiltering(t *testing.T) {
 		`Country: <strong>IT</strong>`,
 		`Reset filters`,
 		`href="?country=IT&amp;distro=debian"`,
-		`href="?country=IT&amp;format=txt"`,
-		`href="?country=IT&amp;format=json"`,
 	} {
 		if !strings.Contains(itHTML, expected) {
 			t.Errorf("expected filtered IT HTML to contain %q, got:\n%s", expected, itHTML)
@@ -679,5 +676,143 @@ func TestInteractiveCensusFiltering(t *testing.T) {
 	}
 	if dsSum.TotalEvents != 1 || dsSum.ByCountry["DE"] != 1 {
 		t.Errorf("expected 1 DE event for display_server=wayland, got %+v", dsSum)
+	}
+}
+
+func TestRenderWeeklyGrowthSVG(t *testing.T) {
+	axisMax, step := niceWeeklyAxisScale(1258)
+	if axisMax != 1400 || step != 200 {
+		t.Errorf("expected axisMax=1400 step=200 for maxVal=1258, got axisMax=%d step=%d", axisMax, step)
+	}
+
+	if got := formatShortWeekRange("2026-10-19", "2026-10-25", false); got != "19–25 Oct" {
+		t.Errorf("unexpected same-month week label: %q", got)
+	}
+	if got := formatShortWeekRange("2026-10-26", "2026-11-01", false); got != "26 Oct–1 Nov" {
+		t.Errorf("unexpected cross-month week label: %q", got)
+	}
+
+	weeks := []WeeklyTrendItem{
+		{WeekStart: "2026-12-07", WeekEnd: "2026-12-13", Events: 978, Remasters: 696, Sysinstalls: 282, NewMachines: 531},
+		{WeekStart: "2026-12-14", WeekEnd: "2026-12-20", Events: 948, Remasters: 731, Sysinstalls: 217, NewMachines: 431},
+	}
+	sum := CensusSummary{
+		TotalEvents:    1926,
+		UniqueMachines: 962,
+		ByAction:       map[string]int{"remaster": 1427, "sysinstall": 499},
+		WeeklyGrowth:   weeks,
+		DailyGrowth: []DailyTrendItem{
+			{Label: "Yesterday", Date: "2026-12-18", Events: 120, Remasters: 80, Sysinstalls: 40, NewMachines: 55},
+			{Label: "Today", Date: "2026-12-19", Events: 65, Remasters: 45, Sysinstalls: 20, NewMachines: 30},
+		},
+	}
+
+	htmlOut := renderHTMLSummary(sum)
+	for _, want := range []string{
+		`id="weekly-growth"`,
+		`<svg xmlns="http://www.w3.org/2000/svg" class="weekly-chart-svg"`,
+		`New Machines`,
+		`Remasters`,
+		`Sysinstalls`,
+		`7–13 Dec`,
+		`14–20 Dec*`,
+		`*Week 14–20 Dec in progress (UTC)`,
+		`978`,
+		`531`,
+		`948`,
+		`431`,
+		`id="daily-growth"`,
+	} {
+		if !strings.Contains(htmlOut, want) {
+			t.Errorf("expected HTML summary with WeeklyGrowth SVG to contain %q", want)
+		}
+	}
+
+	// Ensure #weekly-growth no longer renders an HTML <table> inside its panel
+	wgStart := strings.Index(htmlOut, `id="weekly-growth"`)
+	dgStart := strings.Index(htmlOut, `id="daily-growth"`)
+	if wgStart == -1 || dgStart == -1 || wgStart >= dgStart {
+		t.Fatalf("expected #weekly-growth before #daily-growth")
+	}
+	weeklyPanel := htmlOut[wgStart:dgStart]
+	if strings.Contains(weeklyPanel, "<table>") {
+		t.Errorf("expected #weekly-growth panel to render SVG chart instead of <table>")
+	}
+
+	// Validate generated SVG is well-formed XML
+	svgRaw := string(renderWeeklyGrowthSVG(weeks, "2026-12-19"))
+	dec := xml.NewDecoder(strings.NewReader(svgRaw))
+	for {
+		if _, err := dec.Token(); err != nil {
+			if err == io.EOF {
+				break
+			}
+			t.Fatalf("generated WeeklyGrowth SVG is not valid XML: %v\nSVG:\n%s", err, svgRaw)
+		}
+	}
+}
+
+func TestRenderWorldMapSVG(t *testing.T) {
+	sum := CensusSummary{
+		TotalEvents:    100,
+		UniqueMachines: 60,
+		Filters:        &CensusFilter{Distro: "debian"},
+		ByCountry: map[string]int{
+			"IT": 45,
+			"US": 30,
+			"TW": 15,
+			"SG": 6,
+			"XX": 4,
+		},
+		WeeklyGrowth: []WeeklyTrendItem{
+			{WeekStart: "2026-12-14", WeekEnd: "2026-12-20", Events: 100, Remasters: 60, Sysinstalls: 40, NewMachines: 60},
+		},
+	}
+
+	htmlOut := renderHTMLSummary(sum)
+
+	// Verify #country table is preserved AND #world-map appears after #arch and before #weekly-growth
+	countryIdx := strings.Index(htmlOut, `id="country"`)
+	archIdx := strings.Index(htmlOut, `id="arch"`)
+	mapIdx := strings.Index(htmlOut, `id="world-map"`)
+	weeklyIdx := strings.Index(htmlOut, `id="weekly-growth"`)
+	if countryIdx == -1 || archIdx == -1 || mapIdx == -1 || weeklyIdx == -1 {
+		t.Fatalf("missing expected sections: country=%d arch=%d world-map=%d weekly-growth=%d", countryIdx, archIdx, mapIdx, weeklyIdx)
+	}
+	if !(countryIdx < archIdx && archIdx < mapIdx && mapIdx < weeklyIdx) {
+		t.Errorf("expected section order country (%d) < arch (%d) < world-map (%d) < weekly-growth (%d)", countryIdx, archIdx, mapIdx, weeklyIdx)
+	}
+
+	for _, want := range []string{
+		`<svg xmlns="http://www.w3.org/2000/svg" class="world-map-svg"`,
+		`data-country="IT"`,
+		`data-country="TW"`,
+		`<circle class="map-point active" data-country="SG"`,
+		`href="?country=IT&amp;distro=debian"`,
+		`Italy (IT) — 45 events (45.0%)`,
+		`Singapore (SG) — 6 events (6.0%)`,
+		`Active in 4 countries`,
+		`unmapped XX: 4`,
+	} {
+		if !strings.Contains(htmlOut, want) {
+			t.Errorf("expected world map HTML to contain %q", want)
+		}
+	}
+
+	// Verify selected country filter highlights the active country
+	svgSelected := string(renderWorldMapSVG(sum.ByCountry, sum.TotalEvents, CensusFilter{Country: "IT"}))
+	if !strings.Contains(svgSelected, `class="map-country active selected" data-country="IT"`) {
+		t.Errorf("expected filtered country IT to carry 'selected' highlight class")
+	}
+
+	// Validate generated World Map SVG is well-formed XML
+	dec := xml.NewDecoder(strings.NewReader(svgSelected))
+	for {
+		if _, err := dec.Token(); err != nil {
+			if err == io.EOF {
+				break
+			}
+			t.Fatalf("generated WorldMap SVG is not valid XML: %v", err)
+		}
 	}
 }

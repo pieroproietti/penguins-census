@@ -113,6 +113,9 @@ func renderTextSummary(s CensusSummary) string {
 	if len(s.WeeklyGrowth) > 0 {
 		writeMarkdownWeeklyGrowth(&buf, s.WeeklyGrowth)
 	}
+	if len(s.DailyGrowth) > 0 {
+		writeMarkdownDailyGrowth(&buf, s.DailyGrowth)
+	}
 	if len(s.TopRemasters) > 0 {
 		writeMarkdownTopRemasters(&buf, s.TopRemasters)
 	}
@@ -127,6 +130,33 @@ func writeMarkdownWeeklyGrowth(buf *bytes.Buffer, list []WeeklyTrendItem) {
 	for _, w := range list {
 		fmt.Fprintf(buf, "| %-23s | %6d | %9d | %11d | %12d |\n",
 			w.WeekStart+" .. "+w.WeekEnd, w.Events, w.Remasters, w.Sysinstalls, w.NewMachines)
+	}
+	buf.WriteString("\n")
+}
+
+func writeMarkdownDailyGrowth(buf *bytes.Buffer, list []DailyTrendItem) {
+	fmt.Fprintf(buf, "### Daily Growth\n\n")
+	dayW := 23
+	labels := make([]string, len(list))
+	for i, d := range list {
+		lbl := d.Label
+		if d.Date != "" {
+			if lbl != "" {
+				lbl = fmt.Sprintf("%s (%s)", d.Label, d.Date)
+			} else {
+				lbl = d.Date
+			}
+		}
+		labels[i] = lbl
+		if len(lbl) > dayW {
+			dayW = len(lbl)
+		}
+	}
+	fmt.Fprintf(buf, "| %-*s | Events | Remasters | Sysinstalls | New Machines |\n", dayW, "Day")
+	fmt.Fprintf(buf, "|-%s-|-------:|----------:|------------:|-------------:|\n", strings.Repeat("-", dayW))
+	for i, d := range list {
+		fmt.Fprintf(buf, "| %-*s | %6d | %9d | %11d | %12d |\n",
+			dayW, labels[i], d.Events, d.Remasters, d.Sysinstalls, d.NewMachines)
 	}
 	buf.WriteString("\n")
 }
