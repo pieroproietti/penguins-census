@@ -1030,7 +1030,7 @@ func renderWeeklyGrowthSVG(weeks []WeeklyTrendItem, todayUTC string) template.HT
 
 	var b strings.Builder
 	b.Grow(4096 + n*512)
-	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" class="weekly-chart-svg" viewBox="0 0 %.0f %.0f" role="img" aria-label="Weekly Growth chart">`, svgW, svgH)
+	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" class="weekly-chart-svg" viewBox="0 0 %.0f %.0f" role="img" aria-label="Weekly chart">`, svgW, svgH)
 
 	// Top legend strip (never overlaps tall bars)
 	fmt.Fprintf(&b, `<g class="chart-legend" transform="translate(%.1f, 6)">`, plotLeft)

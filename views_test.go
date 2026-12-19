@@ -710,6 +710,7 @@ func TestRenderWeeklyGrowthSVG(t *testing.T) {
 	htmlOut := renderHTMLSummary(sum)
 	for _, want := range []string{
 		`id="weekly-growth"`,
+		`>Weekly</a>`,
 		`<svg xmlns="http://www.w3.org/2000/svg" class="weekly-chart-svg"`,
 		`New Machines`,
 		`Remasters`,
@@ -722,6 +723,7 @@ func TestRenderWeeklyGrowthSVG(t *testing.T) {
 		`948`,
 		`431`,
 		`id="daily-growth"`,
+		`>Daily</a>`,
 	} {
 		if !strings.Contains(htmlOut, want) {
 			t.Errorf("expected HTML summary with WeeklyGrowth SVG to contain %q", want)
@@ -771,16 +773,20 @@ func TestRenderWorldMapSVG(t *testing.T) {
 
 	htmlOut := renderHTMLSummary(sum)
 
-	// Verify #country table is preserved AND #world-map appears after #arch and before #weekly-growth
+	// Verify #world-map appears at the top right after #overview and before #recent-remasters, while #country table is preserved
+	overviewIdx := strings.Index(htmlOut, `id="overview"`)
+	mapIdx := strings.Index(htmlOut, `id="world-map"`)
+	recentRemIdx := strings.Index(htmlOut, `id="recent-remasters"`)
 	countryIdx := strings.Index(htmlOut, `id="country"`)
 	archIdx := strings.Index(htmlOut, `id="arch"`)
-	mapIdx := strings.Index(htmlOut, `id="world-map"`)
 	weeklyIdx := strings.Index(htmlOut, `id="weekly-growth"`)
-	if countryIdx == -1 || archIdx == -1 || mapIdx == -1 || weeklyIdx == -1 {
-		t.Fatalf("missing expected sections: country=%d arch=%d world-map=%d weekly-growth=%d", countryIdx, archIdx, mapIdx, weeklyIdx)
+	if overviewIdx == -1 || mapIdx == -1 || recentRemIdx == -1 || countryIdx == -1 || archIdx == -1 || weeklyIdx == -1 {
+		t.Fatalf("missing expected sections: overview=%d world-map=%d recent-remasters=%d country=%d arch=%d weekly-growth=%d",
+			overviewIdx, mapIdx, recentRemIdx, countryIdx, archIdx, weeklyIdx)
 	}
-	if !(countryIdx < archIdx && archIdx < mapIdx && mapIdx < weeklyIdx) {
-		t.Errorf("expected section order country (%d) < arch (%d) < world-map (%d) < weekly-growth (%d)", countryIdx, archIdx, mapIdx, weeklyIdx)
+	if !(overviewIdx < mapIdx && mapIdx < recentRemIdx && recentRemIdx < countryIdx && countryIdx < archIdx && archIdx < weeklyIdx) {
+		t.Errorf("expected section order overview (%d) < world-map (%d) < recent-remasters (%d) < country (%d) < arch (%d) < weekly-growth (%d)",
+			overviewIdx, mapIdx, recentRemIdx, countryIdx, archIdx, weeklyIdx)
 	}
 
 	for _, want := range []string{

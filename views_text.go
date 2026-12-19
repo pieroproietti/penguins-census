@@ -124,7 +124,7 @@ func renderTextSummary(s CensusSummary) string {
 }
 
 func writeMarkdownWeeklyGrowth(buf *bytes.Buffer, list []WeeklyTrendItem) {
-	fmt.Fprintf(buf, "### Weekly Growth\n\n")
+	fmt.Fprintf(buf, "### Weekly\n\n")
 	fmt.Fprintf(buf, "| Week                    | Events | Remasters | Sysinstalls | New Machines |\n")
 	fmt.Fprintf(buf, "|-------------------------|-------:|----------:|------------:|-------------:|\n")
 	for _, w := range list {
@@ -135,7 +135,7 @@ func writeMarkdownWeeklyGrowth(buf *bytes.Buffer, list []WeeklyTrendItem) {
 }
 
 func writeMarkdownDailyGrowth(buf *bytes.Buffer, list []DailyTrendItem) {
-	fmt.Fprintf(buf, "### Daily Growth\n\n")
+	fmt.Fprintf(buf, "### Daily\n\n")
 	dayW := 23
 	labels := make([]string, len(list))
 	for i, d := range list {
@@ -162,7 +162,7 @@ func writeMarkdownDailyGrowth(buf *bytes.Buffer, list []DailyTrendItem) {
 }
 
 func writeMarkdownTopRemasters(buf *bytes.Buffer, list []TopRemasterItem) {
-	fmt.Fprintf(buf, "### Top Remasters by Downstream Installs\n\n")
+	fmt.Fprintf(buf, "### Most installed respin\n\n")
 	fmt.Fprintf(buf, "| Source ID | Country | Distro | Desktop | Installs |\n")
 	fmt.Fprintf(buf, "|-----------|---------|--------|---------|---------:|\n")
 	for _, tr := range list {

@@ -629,14 +629,14 @@ func TestWeeklyGrowthAndTopRemasters(t *testing.T) {
 	}
 
 	htmlOut := renderHTMLSummary(sum)
-	for _, want := range []string{`id="weekly-growth"`, `id="top-remasters"`, "2026-10-19 .. 2026-10-25", "rem-uuid"} {
+	for _, want := range []string{`id="weekly-growth"`, `>Weekly</a>`, `id="top-remasters"`, `>Most installed respin</a>`, "2026-10-19 .. 2026-10-25", "rem-uuid"} {
 		if !strings.Contains(htmlOut, want) {
 			t.Errorf("expected HTML output to contain %q", want)
 		}
 	}
 
 	txtOut := renderTextSummary(sum)
-	for _, want := range []string{"### Weekly Growth", "### Daily Growth", "### Top Remasters by Downstream Installs", "2026-10-19 .. 2026-10-25", "rem-uuid"} {
+	for _, want := range []string{"### Weekly", "### Daily", "### Most installed respin", "2026-10-19 .. 2026-10-25", "rem-uuid"} {
 		if !strings.Contains(txtOut, want) {
 			t.Errorf("expected text output to contain %q", want)
 		}
@@ -695,13 +695,13 @@ func TestDailyGrowthYesterdayAndToday(t *testing.T) {
 		}
 	}
 
-	// Verify text/markdown placement: ### Daily Growth appears after ### Weekly Growth and before ### Top Remasters
+	// Verify text/markdown placement: ### Daily appears after ### Weekly and before ### Most installed respin
 	txtOut := renderTextSummary(sum)
-	txtWeeklyIdx := strings.Index(txtOut, "### Weekly Growth")
-	txtDailyIdx := strings.Index(txtOut, "### Daily Growth")
-	txtTopRemIdx := strings.Index(txtOut, "### Top Remasters by Downstream Installs")
+	txtWeeklyIdx := strings.Index(txtOut, "### Weekly")
+	txtDailyIdx := strings.Index(txtOut, "### Daily")
+	txtTopRemIdx := strings.Index(txtOut, "### Most installed respin")
 	if !(txtWeeklyIdx != -1 && txtWeeklyIdx < txtDailyIdx && txtDailyIdx < txtTopRemIdx) {
-		t.Errorf("expected text section order Weekly Growth (%d) < Daily Growth (%d) < Top Remasters (%d)", txtWeeklyIdx, txtDailyIdx, txtTopRemIdx)
+		t.Errorf("expected text section order Weekly (%d) < Daily (%d) < Most installed respin (%d)", txtWeeklyIdx, txtDailyIdx, txtTopRemIdx)
 	}
 	for _, want := range []string{"Yesterday (2026-12-18)", "Today (2026-12-19)"} {
 		if !strings.Contains(txtOut, want) {
