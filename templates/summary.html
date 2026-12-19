@@ -35,13 +35,6 @@
   </div>
   {{end}}
 
-  <div class="cards" id="overview">
-    <div class="card" id="total-events"><div class="card-label">Total Events</div><div class="card-value">{{.TotalEvents}}</div></div>
-    <div class="card" id="unique-machines"><div class="card-label">Unique Machines</div><div class="card-value">{{.UniqueMachines}}</div></div>
-    <div class="card" id="remasters-clones"><span id="remasters" class="anchor-alias"></span><span id="remaster" class="anchor-alias"></span><span id="remaster-clone" class="anchor-alias"></span><div class="card-label">Remasters/Clones</div><div class="card-value">{{.RemasterCount}}/{{.RemasterClones}}</div></div>
-    <div class="card" id="sysinstalls-clones"><span id="sysinstalls" class="anchor-alias"></span><span id="installations" class="anchor-alias"></span><span id="sysinstall" class="anchor-alias"></span><span id="installation" class="anchor-alias"></span><span id="sysinstall-clone" class="anchor-alias"></span><span id="clones" class="anchor-alias"></span><span id="clone" class="anchor-alias"></span><div class="card-label">Sysinstalls/Clones</div><div class="card-value">{{.SysinstallCount}}/{{.SysinstallClones}}</div></div>
-  </div>
-
   {{if .WorldMapSVG}}
   <section class="panel" id="world-map">
     <span id="map" class="anchor-alias"></span>
@@ -51,6 +44,13 @@
     </div>
   </section>
   {{end}}
+
+  <div class="cards" id="overview">
+    <div class="card" id="total-events"><div class="card-label">Total Events</div><div class="card-value">{{.TotalEvents}}</div></div>
+    <div class="card" id="unique-machines"><div class="card-label">Unique Machines</div><div class="card-value">{{.UniqueMachines}}</div></div>
+    <div class="card" id="remasters-clones"><span id="remasters" class="anchor-alias"></span><span id="remaster" class="anchor-alias"></span><span id="remaster-clone" class="anchor-alias"></span><div class="card-label">Remasters/Clones</div><div class="card-value">{{.RemasterCount}}/{{.RemasterClones}}</div></div>
+    <div class="card" id="sysinstalls-clones"><span id="sysinstalls" class="anchor-alias"></span><span id="installations" class="anchor-alias"></span><span id="sysinstall" class="anchor-alias"></span><span id="installation" class="anchor-alias"></span><span id="sysinstall-clone" class="anchor-alias"></span><span id="clones" class="anchor-alias"></span><span id="clone" class="anchor-alias"></span><div class="card-label">Sysinstalls/Clones</div><div class="card-value">{{.SysinstallCount}}/{{.SysinstallClones}}</div></div>
+  </div>
 
   <section class="panel" id="recent-remasters">
     <h2><a href="#recent-remasters" class="anchor-link">Recent Remasters</a></h2>
@@ -210,17 +210,28 @@
     <table>
       <thead>
         <tr>
+          <th class="rank-col">Rank</th>
           <th>Source ID</th>
           <th>Country</th>
           <th>Distro</th>
           <th>Desktop</th>
-          <th class="num">Installs</th>
+          <th class="num installs-col">Installs</th>
         </tr>
       </thead>
       <tbody>
         {{range .TopRemasters}}
-        <tr>
-          <td><code>{{.ShortID}}</code></td>
+        <tr class="respin-row{{if .Tier}} podium-row podium-{{.Tier}}{{end}}">
+          <td class="rank-col">
+            {{if .Tier}}
+            <span class="trophy-badge trophy-{{.Tier}}" title="{{.TierLabel}}" aria-label="{{.TierLabel}}">
+              <svg class="trophy-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="trophy-bowl" d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/></svg>
+              <span>#{{.Rank}}</span>
+            </span>
+            {{else}}
+            <span class="rank-badge">#{{.Rank}}</span>
+            {{end}}
+          </td>
+          <td><code class="respin-source-id">{{.ShortID}}</code></td>
           <td><a href="{{.CountryFilterURL}}" class="filter-link{{if .CountryActive}} active{{end}}" title="Filter by country: {{.Country}}">{{.Country}}</a></td>
           <td>
             <a href="{{.DistroFilterURL}}" class="filter-link{{if .DistroActive}} active{{end}}" title="Filter by distro: {{.Distro}}">{{.Distro}}</a>
@@ -229,7 +240,10 @@
             {{end}}
           </td>
           <td><a href="{{.DesktopFilterURL}}" class="filter-link{{if .DesktopActive}} active{{end}}" title="Filter by desktop: {{.Desktop}}">{{.Desktop}}</a></td>
-          <td class="num">{{.Installs}}</td>
+          <td class="num installs-col">
+            <span class="installs-count">{{.Installs}}</span>
+            <div class="bar"><div class="fill{{if .Tier}} fill-{{.Tier}}{{end}}" style="width:{{printf "%.1f" .InstallPercent}}%"></div></div>
+          </td>
         </tr>
         {{end}}
       </tbody>

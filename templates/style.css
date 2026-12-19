@@ -407,6 +407,171 @@ th {
   background: var(--accent);
 }
 
+.fill-gold {
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+}
+
+.fill-silver {
+  background: linear-gradient(90deg, #94a3b8, #e2e8f0);
+}
+
+.fill-bronze {
+  background: linear-gradient(90deg, #b45309, #e09145);
+}
+
+/* Most installed respin podium & trophies */
+#top-remasters .rank-col {
+  width: 1%;
+  white-space: nowrap;
+  padding-left: 0.5rem;
+  padding-right: 0.65rem;
+}
+
+#top-remasters .installs-col {
+  min-width: 104px;
+  padding-right: 0.5rem;
+}
+
+#top-remasters .installs-count {
+  font-weight: 600;
+}
+
+#top-remasters tbody tr.respin-row td {
+  transition: background-color 0.15s ease;
+}
+
+#top-remasters tbody tr.podium-gold td {
+  background: rgba(251, 191, 36, 0.055);
+}
+
+#top-remasters tbody tr.podium-silver td {
+  background: rgba(226, 232, 240, 0.035);
+}
+
+#top-remasters tbody tr.podium-bronze td {
+  background: rgba(205, 127, 50, 0.04);
+}
+
+#top-remasters tbody tr.respin-row:hover td {
+  background: rgba(56, 189, 248, 0.07);
+}
+
+#top-remasters tbody tr.podium-gold:hover td {
+  background: rgba(251, 191, 36, 0.10);
+}
+
+#top-remasters tbody tr.podium-silver:hover td {
+  background: rgba(226, 232, 240, 0.075);
+}
+
+#top-remasters tbody tr.podium-bronze:hover td {
+  background: rgba(205, 127, 50, 0.085);
+}
+
+#top-remasters tr.podium-gold .installs-count {
+  color: #fbbf24;
+  font-weight: 700;
+}
+
+#top-remasters tr.podium-silver .installs-count {
+  color: #e2e8f0;
+  font-weight: 700;
+}
+
+#top-remasters tr.podium-bronze .installs-count {
+  color: #e09145;
+  font-weight: 700;
+}
+
+.trophy-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 9999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.trophy-icon {
+  flex-shrink: 0;
+}
+
+.trophy-gold {
+  color: #fbbf24;
+  background: linear-gradient(135deg, rgba(251, 191, 36, 0.22), rgba(245, 158, 11, 0.08));
+  border: 1px solid rgba(251, 191, 36, 0.50);
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.15);
+}
+
+.trophy-gold .trophy-bowl {
+  fill: rgba(251, 191, 36, 0.32);
+}
+
+.trophy-silver {
+  color: #e2e8f0;
+  background: linear-gradient(135deg, rgba(226, 232, 240, 0.20), rgba(148, 163, 184, 0.08));
+  border: 1px solid rgba(203, 213, 225, 0.48);
+  box-shadow: 0 0 10px rgba(226, 232, 240, 0.12);
+}
+
+.trophy-silver .trophy-bowl {
+  fill: rgba(226, 232, 240, 0.30);
+}
+
+.trophy-bronze {
+  color: #e09145;
+  background: linear-gradient(135deg, rgba(205, 127, 50, 0.24), rgba(180, 83, 9, 0.09));
+  border: 1px solid rgba(224, 145, 69, 0.50);
+  box-shadow: 0 0 10px rgba(205, 127, 50, 0.14);
+}
+
+.trophy-bronze .trophy-bowl {
+  fill: rgba(205, 127, 50, 0.34);
+}
+
+.rank-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.3rem;
+  padding: 0.18rem 0.48rem;
+  border-radius: 9999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--muted);
+  background: rgba(148, 163, 184, 0.08);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  font-variant-numeric: tabular-nums;
+}
+
+.respin-source-id {
+  display: inline-block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text);
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid var(--border);
+  padding: 0.14rem 0.45rem;
+  border-radius: 5px;
+}
+
+#top-remasters tr.podium-gold .respin-source-id {
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+#top-remasters tr.podium-silver .respin-source-id {
+  border-color: rgba(203, 213, 225, 0.32);
+}
+
+#top-remasters tr.podium-bronze .respin-source-id {
+  border-color: rgba(224, 145, 69, 0.35);
+}
+
 .author-badge {
   display: inline-block;
   background: var(--accent-bg);

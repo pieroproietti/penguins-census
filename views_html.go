@@ -512,6 +512,9 @@ type HTMLDailyTrendItem struct {
 }
 
 type HTMLTopRemasterItem struct {
+	Rank             int
+	Tier             string
+	TierLabel        string
 	ShortID          string
 	Country          string
 	CountryFilterURL string
@@ -525,6 +528,7 @@ type HTMLTopRemasterItem struct {
 	DesktopFilterURL string
 	DesktopActive    bool
 	Installs         int
+	InstallPercent   float64
 }
 
 type HTMLSummaryView struct {
@@ -1371,7 +1375,31 @@ func renderHTMLSummary(s CensusSummary) string {
 	}
 
 	topRemasterItems := make([]HTMLTopRemasterItem, 0, len(s.TopRemasters))
+	maxTopInstalls := 0
 	for _, tr := range s.TopRemasters {
+		if tr.Installs > maxTopInstalls {
+			maxTopInstalls = tr.Installs
+		}
+	}
+	for i, tr := range s.TopRemasters {
+		rank := i + 1
+		tier := ""
+		tierLabel := ""
+		switch rank {
+		case 1:
+			tier = "gold"
+			tierLabel = "1st most installed respin — Gold Cup"
+		case 2:
+			tier = "silver"
+			tierLabel = "2nd most installed respin — Silver Cup"
+		case 3:
+			tier = "bronze"
+			tierLabel = "3rd most installed respin — Bronze Cup"
+		}
+		installPct := 0.0
+		if maxTopInstalls > 0 && tr.Installs > 0 {
+			installPct = float64(tr.Installs) * 100.0 / float64(maxTopInstalls)
+		}
 		shortID := tr.ParentID
 		if len(shortID) > 8 {
 			shortID = shortID[:8]
@@ -1390,6 +1418,9 @@ func renderHTMLSummary(s CensusSummary) string {
 		distroURL, distroActive := toggleFilterURL(curFilter, "distro", tr.Distro)
 		desktopURL, desktopActive := toggleFilterURL(curFilter, "desktop", tr.Desktop)
 		topRemasterItems = append(topRemasterItems, HTMLTopRemasterItem{
+			Rank:             rank,
+			Tier:             tier,
+			TierLabel:        tierLabel,
 			ShortID:          shortID,
 			Country:          tr.Country,
 			CountryFilterURL: countryURL,
@@ -1403,6 +1434,7 @@ func renderHTMLSummary(s CensusSummary) string {
 			DesktopFilterURL: desktopURL,
 			DesktopActive:    desktopActive,
 			Installs:         tr.Installs,
+			InstallPercent:   installPct,
 		})
 	}
 

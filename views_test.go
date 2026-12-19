@@ -773,20 +773,22 @@ func TestRenderWorldMapSVG(t *testing.T) {
 
 	htmlOut := renderHTMLSummary(sum)
 
-	// Verify #world-map appears at the top right after #overview and before #recent-remasters, while #country table is preserved
-	overviewIdx := strings.Index(htmlOut, `id="overview"`)
+	// Verify #world-map appears before #overview (Total Events) and #recent-remasters, while #country table is preserved
+	filtersIdx := strings.Index(htmlOut, `id="active-filters"`)
 	mapIdx := strings.Index(htmlOut, `id="world-map"`)
+	overviewIdx := strings.Index(htmlOut, `id="overview"`)
+	totalEventsIdx := strings.Index(htmlOut, `id="total-events"`)
 	recentRemIdx := strings.Index(htmlOut, `id="recent-remasters"`)
 	countryIdx := strings.Index(htmlOut, `id="country"`)
 	archIdx := strings.Index(htmlOut, `id="arch"`)
 	weeklyIdx := strings.Index(htmlOut, `id="weekly-growth"`)
-	if overviewIdx == -1 || mapIdx == -1 || recentRemIdx == -1 || countryIdx == -1 || archIdx == -1 || weeklyIdx == -1 {
-		t.Fatalf("missing expected sections: overview=%d world-map=%d recent-remasters=%d country=%d arch=%d weekly-growth=%d",
-			overviewIdx, mapIdx, recentRemIdx, countryIdx, archIdx, weeklyIdx)
+	if filtersIdx == -1 || mapIdx == -1 || overviewIdx == -1 || totalEventsIdx == -1 || recentRemIdx == -1 || countryIdx == -1 || archIdx == -1 || weeklyIdx == -1 {
+		t.Fatalf("missing expected sections: active-filters=%d world-map=%d overview=%d total-events=%d recent-remasters=%d country=%d arch=%d weekly-growth=%d",
+			filtersIdx, mapIdx, overviewIdx, totalEventsIdx, recentRemIdx, countryIdx, archIdx, weeklyIdx)
 	}
-	if !(overviewIdx < mapIdx && mapIdx < recentRemIdx && recentRemIdx < countryIdx && countryIdx < archIdx && archIdx < weeklyIdx) {
-		t.Errorf("expected section order overview (%d) < world-map (%d) < recent-remasters (%d) < country (%d) < arch (%d) < weekly-growth (%d)",
-			overviewIdx, mapIdx, recentRemIdx, countryIdx, archIdx, weeklyIdx)
+	if !(filtersIdx < mapIdx && mapIdx < overviewIdx && overviewIdx < totalEventsIdx && totalEventsIdx < recentRemIdx && recentRemIdx < countryIdx && countryIdx < archIdx && archIdx < weeklyIdx) {
+		t.Errorf("expected section order active-filters (%d) < world-map (%d) < overview (%d) < total-events (%d) < recent-remasters (%d) < country (%d) < arch (%d) < weekly-growth (%d)",
+			filtersIdx, mapIdx, overviewIdx, totalEventsIdx, recentRemIdx, countryIdx, archIdx, weeklyIdx)
 	}
 
 	for _, want := range []string{
@@ -819,6 +821,61 @@ func TestRenderWorldMapSVG(t *testing.T) {
 				break
 			}
 			t.Fatalf("generated WorldMap SVG is not valid XML: %v", err)
+		}
+	}
+}
+
+func TestTopRemastersTrophies(t *testing.T) {
+	sum := CensusSummary{
+		TotalEvents:    120,
+		UniqueMachines: 80,
+		TopRemasters: []TopRemasterItem{
+			{ParentID: "gold-1111-aaaa", Country: "IT", Distro: "debian", Desktop: "xfce", AuthorNickname: "piero", AuthorURL: "https://penguins-eggs.net", Installs: 50},
+			{ParentID: "silv-2222-bbbb", Country: "US", Distro: "ubuntu", Desktop: "gnome", Installs: 30},
+			{ParentID: "bron-3333-cccc", Country: "DE", Distro: "arch", Desktop: "kde", Installs: 20},
+			{ParentID: "four-4444-dddd", Country: "BR", Distro: "devuan", Desktop: "headless/cli", Installs: 10},
+		},
+	}
+
+	htmlOut := renderHTMLSummary(sum)
+	for _, want := range []string{
+		`podium-row podium-gold`,
+		`trophy-badge trophy-gold`,
+		`1st most installed respin — Gold Cup`,
+		`fill-gold" style="width:100.0%"`,
+		`podium-row podium-silver`,
+		`trophy-badge trophy-silver`,
+		`2nd most installed respin — Silver Cup`,
+		`fill-silver" style="width:60.0%"`,
+		`podium-row podium-bronze`,
+		`trophy-badge trophy-bronze`,
+		`3rd most installed respin — Bronze Cup`,
+		`fill-bronze" style="width:40.0%"`,
+		`<span class="rank-badge">#4</span>`,
+		`class="fill" style="width:20.0%"`,
+	} {
+		if !strings.Contains(htmlOut, want) {
+			t.Errorf("expected Most installed respin HTML to contain %q", want)
+		}
+	}
+
+	goldIdx := strings.Index(htmlOut, `trophy-gold`)
+	silverIdx := strings.Index(htmlOut, `trophy-silver`)
+	bronzeIdx := strings.Index(htmlOut, `trophy-bronze`)
+	rank4Idx := strings.Index(htmlOut, `#4</span>`)
+	if !(goldIdx != -1 && goldIdx < silverIdx && silverIdx < bronzeIdx && bronzeIdx < rank4Idx) {
+		t.Errorf("expected podium order gold (%d) < silver (%d) < bronze (%d) < #4 (%d)", goldIdx, silverIdx, bronzeIdx, rank4Idx)
+	}
+
+	txtOut := renderTextSummary(sum)
+	for _, want := range []string{
+		"#1 (Gold)",
+		"#2 (Silver)",
+		"#3 (Bronze)",
+		"#4",
+	} {
+		if !strings.Contains(txtOut, want) {
+			t.Errorf("expected Most installed respin text summary to contain %q", want)
 		}
 	}
 }

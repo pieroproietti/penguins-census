@@ -163,9 +163,18 @@ func writeMarkdownDailyGrowth(buf *bytes.Buffer, list []DailyTrendItem) {
 
 func writeMarkdownTopRemasters(buf *bytes.Buffer, list []TopRemasterItem) {
 	fmt.Fprintf(buf, "### Most installed respin\n\n")
-	fmt.Fprintf(buf, "| Source ID | Country | Distro | Desktop | Installs |\n")
-	fmt.Fprintf(buf, "|-----------|---------|--------|---------|---------:|\n")
-	for _, tr := range list {
+	fmt.Fprintf(buf, "| Rank        | Source ID | Country | Distro | Desktop | Installs |\n")
+	fmt.Fprintf(buf, "|-------------|-----------|---------|--------|---------|---------:|\n")
+	for i, tr := range list {
+		rankLabel := fmt.Sprintf("#%d", i+1)
+		switch i {
+		case 0:
+			rankLabel = "#1 (Gold)"
+		case 1:
+			rankLabel = "#2 (Silver)"
+		case 2:
+			rankLabel = "#3 (Bronze)"
+		}
 		shortID := tr.ParentID
 		if len(shortID) > 8 {
 			shortID = shortID[:8]
@@ -178,8 +187,8 @@ func writeMarkdownTopRemasters(buf *bytes.Buffer, list []TopRemasterItem) {
 			}
 			distro = fmt.Sprintf("%s (%s)", tr.Distro, nick)
 		}
-		fmt.Fprintf(buf, "| %-9s | %-7s | %-6s | %-7s | %8d |\n",
-			shortID, tr.Country, distro, tr.Desktop, tr.Installs)
+		fmt.Fprintf(buf, "| %-11s | %-9s | %-7s | %-6s | %-7s | %8d |\n",
+			rankLabel, shortID, tr.Country, distro, tr.Desktop, tr.Installs)
 	}
 	buf.WriteString("\n")
 }
