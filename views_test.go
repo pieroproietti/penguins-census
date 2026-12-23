@@ -149,7 +149,7 @@ func TestCensusFormatsAndFallbacks(t *testing.T) {
 				"<!DOCTYPE html>",
 				"penguins' eggs",
 				`href="https://penguins-eggs.net/"`,
-				"Since 22 October 2026",
+				"Census, since 22 October 2026",
 				"Total Events",
 				"Unique Machines",
 				"Remasters",
