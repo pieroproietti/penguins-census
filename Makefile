@@ -1,6 +1,7 @@
-PACKAGE  := penguins-census
-GIT_TAG  := $(shell git describe --tags --abbrev=0 2>/dev/null)
-VERSION  ?= $(if $(GIT_TAG),$(patsubst v%,%,$(GIT_TAG))-1,26.11.26-1)
+PACKAGE         := penguins-census
+DEFAULT_VERSION := 26.12.23-1
+GIT_TAG         := $(shell git describe --tags --abbrev=0 2>/dev/null)
+VERSION         ?= $(if $(GIT_TAG),$(shell printf '%s\n' "$(DEFAULT_VERSION)" "$(patsubst v%,%,$(GIT_TAG))-1" | sort -V | tail -n1),$(DEFAULT_VERSION))
 ARCH     ?= amd64
 DEB_NAME := $(PACKAGE)_$(VERSION)_$(ARCH).deb
 STAGE    := build/deb/$(PACKAGE)_$(VERSION)_$(ARCH)
