@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -146,11 +147,9 @@ func TestCensusFormatsAndFallbacks(t *testing.T) {
 			body := wHTML.Body.String()
 			for _, expected := range []string{
 				"<!DOCTYPE html>",
-				"Penguins eggs Census",
-				`href="https://penguins-eggs.net/api/census"`,
+				"penguins' eggs",
+				`href="https://penguins-eggs.net/"`,
 				"Since 22 October 2026",
-				"https://penguins-eggs.net",
-				"Home",
 				"Total Events",
 				"Unique Machines",
 				"Remasters",
@@ -167,6 +166,9 @@ func TestCensusFormatsAndFallbacks(t *testing.T) {
 				if !strings.Contains(body, expected) {
 					t.Errorf("expected HTML dashboard to contain %q", expected)
 				}
+			}
+			if strings.Contains(body, ">Home</a>") {
+				t.Errorf("expected HTML dashboard to not display Home button")
 			}
 			if strings.Contains(body, "ai-report") {
 				t.Errorf("expected HTML dashboard to not contain ai-report section")
@@ -195,15 +197,16 @@ func TestCensusFormatsAndFallbacks(t *testing.T) {
 				t.Errorf("expected id=\"recent-remasters\" (pos %d) to appear before id=\"recent-sysinstalls\" (pos %d)", remIdx, sysIdx)
 			}
 
-			// Verify table order and anchor IDs: country, distro, desktop, display-server, init-system, virtualization, arch
+			// Verify section and table order: arch (directly under world-map, before overview), then country, distro, desktop, display-server, init-system, virtualization
 			headers := []string{
+				`id="arch"`,
+				`id="overview"`,
 				`id="country"`,
 				`id="distro"`,
 				`id="desktop"`,
 				`id="display-server"`,
 				`id="init-system"`,
 				`id="virtualization"`,
-				`id="arch"`,
 			}
 			lastIdx := -1
 			for _, h := range headers {
@@ -426,7 +429,7 @@ func TestRenderViewsEmptySummary(t *testing.T) {
 	}
 
 	html := renderHTMLSummary(s)
-	if !strings.Contains(html, "<!DOCTYPE html>") || !strings.Contains(html, "Penguins eggs Census") {
+	if !strings.Contains(html, "<!DOCTYPE html>") || !strings.Contains(html, "penguins' eggs") {
 		t.Errorf("expected html header in empty html summary")
 	}
 
@@ -773,22 +776,22 @@ func TestRenderWorldMapSVG(t *testing.T) {
 
 	htmlOut := renderHTMLSummary(sum)
 
-	// Verify #world-map appears before #overview (Total Events) and #recent-remasters, while #country table is preserved
+	// Verify #arch appears first, followed directly by #world-map, then #overview (Total Events) and #recent-remasters, while #country table is preserved
 	filtersIdx := strings.Index(htmlOut, `id="active-filters"`)
+	archIdx := strings.Index(htmlOut, `id="arch"`)
 	mapIdx := strings.Index(htmlOut, `id="world-map"`)
 	overviewIdx := strings.Index(htmlOut, `id="overview"`)
 	totalEventsIdx := strings.Index(htmlOut, `id="total-events"`)
 	recentRemIdx := strings.Index(htmlOut, `id="recent-remasters"`)
 	countryIdx := strings.Index(htmlOut, `id="country"`)
-	archIdx := strings.Index(htmlOut, `id="arch"`)
 	weeklyIdx := strings.Index(htmlOut, `id="weekly-growth"`)
-	if filtersIdx == -1 || mapIdx == -1 || overviewIdx == -1 || totalEventsIdx == -1 || recentRemIdx == -1 || countryIdx == -1 || archIdx == -1 || weeklyIdx == -1 {
-		t.Fatalf("missing expected sections: active-filters=%d world-map=%d overview=%d total-events=%d recent-remasters=%d country=%d arch=%d weekly-growth=%d",
-			filtersIdx, mapIdx, overviewIdx, totalEventsIdx, recentRemIdx, countryIdx, archIdx, weeklyIdx)
+	if filtersIdx == -1 || archIdx == -1 || mapIdx == -1 || overviewIdx == -1 || totalEventsIdx == -1 || recentRemIdx == -1 || countryIdx == -1 || weeklyIdx == -1 {
+		t.Fatalf("missing expected sections: active-filters=%d arch=%d world-map=%d overview=%d total-events=%d recent-remasters=%d country=%d weekly-growth=%d",
+			filtersIdx, archIdx, mapIdx, overviewIdx, totalEventsIdx, recentRemIdx, countryIdx, weeklyIdx)
 	}
-	if !(filtersIdx < mapIdx && mapIdx < overviewIdx && overviewIdx < totalEventsIdx && totalEventsIdx < recentRemIdx && recentRemIdx < countryIdx && countryIdx < archIdx && archIdx < weeklyIdx) {
-		t.Errorf("expected section order active-filters (%d) < world-map (%d) < overview (%d) < total-events (%d) < recent-remasters (%d) < country (%d) < arch (%d) < weekly-growth (%d)",
-			filtersIdx, mapIdx, overviewIdx, totalEventsIdx, recentRemIdx, countryIdx, archIdx, weeklyIdx)
+	if !(filtersIdx < archIdx && archIdx < mapIdx && mapIdx < overviewIdx && overviewIdx < totalEventsIdx && totalEventsIdx < recentRemIdx && recentRemIdx < countryIdx && countryIdx < weeklyIdx) {
+		t.Errorf("expected section order active-filters (%d) < arch (%d) < world-map (%d) < overview (%d) < total-events (%d) < recent-remasters (%d) < country (%d) < weekly-growth (%d)",
+			filtersIdx, archIdx, mapIdx, overviewIdx, totalEventsIdx, recentRemIdx, countryIdx, weeklyIdx)
 	}
 
 	for _, want := range []string{
@@ -876,6 +879,183 @@ func TestTopRemastersTrophies(t *testing.T) {
 	} {
 		if !strings.Contains(txtOut, want) {
 			t.Errorf("expected Most installed respin text summary to contain %q", want)
+		}
+	}
+}
+
+func TestCountryAndDistroMax99WithOthers(t *testing.T) {
+	// 1. Exactly 99 countries -> all 99 displayed, no "others" row.
+	// 2. 105 distros -> top 99 displayed + 1 "others" row summing the remaining 6 distros.
+	byCountry := make(map[string]int, 99)
+	totalCountry := 0
+	for i := 1; i <= 99; i++ {
+		code := fmt.Sprintf("C%02d", i)
+		cnt := 200 - i
+		byCountry[code] = cnt
+		totalCountry += cnt
+	}
+
+	byDistro := make(map[string]int, 105)
+	totalDistro := 0
+	expectedOthersCount := 0
+	for i := 1; i <= 105; i++ {
+		id := fmt.Sprintf("distro-%03d", i)
+		cnt := 200 - i
+		byDistro[id] = cnt
+		totalDistro += cnt
+		if i > 99 {
+			expectedOthersCount += cnt
+		}
+	}
+
+	sum := CensusSummary{
+		TotalEvents:    totalDistro,
+		UniqueMachines: 500,
+		ByCountry:      byCountry,
+		ByDistro:       byDistro,
+	}
+
+	htmlOut := renderHTMLSummary(sum)
+	countryStart := strings.Index(htmlOut, `id="country"`)
+	distroStart := strings.Index(htmlOut, `id="distro"`)
+	desktopStart := strings.Index(htmlOut, `id="desktop"`)
+	if countryStart == -1 || distroStart == -1 || desktopStart == -1 {
+		t.Fatalf("missing expected table panels in HTML output")
+	}
+
+	countryPanel := htmlOut[countryStart:distroStart]
+	distroPanel := htmlOut[distroStart:desktopStart]
+
+	if !strings.Contains(countryPanel, ">C99<") {
+		t.Errorf("expected 99th country C99 to be present in #country panel")
+	}
+	if strings.Contains(countryPanel, ">others<") {
+		t.Errorf("expected no 'others' row in #country when count is <= 99")
+	}
+
+	if !strings.Contains(distroPanel, ">distro-099<") {
+		t.Errorf("expected 99th distro distro-099 to be present in #distro panel")
+	}
+	for i := 100; i <= 105; i++ {
+		id := fmt.Sprintf(">distro-%03d<", i)
+		if strings.Contains(distroPanel, id) {
+			t.Errorf("expected %s to be folded into 'others' in #distro panel", id)
+		}
+	}
+	if !strings.Contains(distroPanel, `<span class="label">others</span>`) {
+		t.Errorf("expected non-clickable 'others' row in #distro panel, got:\n%s", distroPanel)
+	}
+	if strings.Contains(distroPanel, `distro=others`) {
+		t.Errorf("expected 'others' row not to render a filter URL")
+	}
+	if !strings.Contains(distroPanel, fmt.Sprintf(`<td class="num">%d</td>`, expectedOthersCount)) {
+		t.Errorf("expected 'others' row count %d in #distro panel", expectedOthersCount)
+	}
+
+	// Verify when countries also exceed 99 (e.g. 102 countries)
+	for i := 100; i <= 102; i++ {
+		byCountry[fmt.Sprintf("X%02d", i)] = 1
+	}
+	htmlBoth := renderHTMLSummary(sum)
+	cStart2 := strings.Index(htmlBoth, `id="country"`)
+	dStart2 := strings.Index(htmlBoth, `id="distro"`)
+	countryPanel2 := htmlBoth[cStart2:dStart2]
+	if !strings.Contains(countryPanel2, `<span class="label">others</span>`) {
+		t.Errorf("expected 'others' row in #country when > 99 countries")
+	}
+	if strings.Contains(countryPanel2, ">X100<") {
+		t.Errorf("expected 100th+ country to be folded into 'others'")
+	}
+	if !strings.Contains(countryPanel2, `<td class="num">3</td>`) {
+		t.Errorf("expected 'others' count of 3 in #country panel")
+	}
+
+	// Verify plain text / Markdown output also caps Country and Distro at 99 + others
+	txtOut := renderTextSummary(sum)
+	if strings.Contains(txtOut, "distro-100") || strings.Contains(txtOut, "X100") {
+		t.Errorf("expected text summary to fold >99 items into others, got:\n%s", txtOut)
+	}
+	if strings.Count(txtOut, "| others") < 2 {
+		t.Errorf("expected 'others' row in both Country and Distro markdown tables, got:\n%s", txtOut)
+	}
+}
+
+func TestArchHorizontalPanelBeforeWorldMap(t *testing.T) {
+	sum := CensusSummary{
+		TotalEvents:    1000,
+		UniqueMachines: 600,
+		ByCountry:      map[string]int{"IT": 600, "US": 400},
+		ByArch:         map[string]int{"amd64": 985, "arm64": 15}, // riscv64 = 0
+	}
+
+	htmlOut := renderHTMLSummary(sum)
+	if strings.Contains(htmlOut, "ZgotmplZ") || strings.Contains(htmlOut, "template error") {
+		t.Fatalf("unexpected template sanitization or execution error in HTML:\n%s", htmlOut)
+	}
+
+	archIdx := strings.Index(htmlOut, `id="arch"`)
+	mapIdx := strings.Index(htmlOut, `id="world-map"`)
+	overviewIdx := strings.Index(htmlOut, `id="overview"`)
+	if !(archIdx != -1 && archIdx < mapIdx && mapIdx < overviewIdx) {
+		t.Fatalf("expected #arch (%d) < #world-map (%d) < #overview (%d)", archIdx, mapIdx, overviewIdx)
+	}
+
+	archPanel := htmlOut[archIdx:mapIdx]
+
+	// Ensure all 3 canonical architectures appear in order on one single <tr> row
+	if strings.Count(archPanel, "<tr>") != 1 {
+		t.Errorf("expected single horizontal <tr> row in #arch table, got %d:\n%s", strings.Count(archPanel, "<tr>"), archPanel)
+	}
+	amdIdx := strings.Index(archPanel, ">amd64<")
+	armIdx := strings.Index(archPanel, ">arm64<")
+	riscvIdx := strings.Index(archPanel, ">riscv64<")
+	if !(amdIdx != -1 && amdIdx < armIdx && armIdx < riscvIdx) {
+		t.Errorf("expected horizontal order amd64 (%d) < arm64 (%d) < riscv64 (%d) in:\n%s", amdIdx, armIdx, riscvIdx, archPanel)
+	}
+
+	for _, want := range []string{
+		`href="#arch"`,
+		`id="architecture"`,
+		`>x86_64<`,
+		`>aarch64<`,
+		`>RISC-V<`,
+		`href="?arch=amd64"`,
+		`href="?arch=arm64"`,
+		`>985<`,
+		`>98.5%<`,
+		`>15<`,
+		`>1.5%<`,
+		`>0<`,
+		`>0.0%<`,
+		`is-empty`,
+	} {
+		if !strings.Contains(archPanel, want) {
+			t.Errorf("expected #arch panel to contain %q, got:\n%s", want, archPanel)
+		}
+	}
+	if strings.Contains(archPanel, `href="?arch=riscv64"`) {
+		t.Errorf("expected 0-event riscv64 card not to render a dead filter link when inactive")
+	}
+
+	// Verify #arch no longer appears duplicated inside .grid
+	gridIdx := strings.Index(htmlOut, `<div class="grid">`)
+	if gridIdx != -1 && strings.Contains(htmlOut[gridIdx:], `id="arch"`) {
+		t.Errorf("expected #arch not to be duplicated inside .grid")
+	}
+
+	// Verify single-line horizontal Markdown table in plain text report
+	txtOut := renderTextSummary(sum)
+	for _, want := range []string{
+		"### Arch",
+		"amd64",
+		"arm64",
+		"riscv64",
+		"985 (98.5%)",
+		"15 (1.5%)",
+		"0 (0.0%)",
+	} {
+		if !strings.Contains(txtOut, want) {
+			t.Errorf("expected text summary to contain %q, got:\n%s", want, txtOut)
 		}
 	}
 }

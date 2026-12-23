@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Penguins eggs Census</title>
+<title>penguins' eggs</title>
 <style>
 {{.CSS}}
 </style>
@@ -12,11 +12,10 @@
 <div class="container">
   <header>
     <div>
-      <h1><a href="https://penguins-eggs.net/api/census" class="anchor-link">Penguins eggs Census</a></h1>
+      <h1><a href="https://penguins-eggs.net/" class="anchor-link">penguins' eggs</a></h1>
       <div class="subtitle">Since 22 October 2026 &bull; Privacy-respecting aggregated telemetry (no IP addresses stored)</div>
     </div>
     <div class="links">
-      <a class="btn" href="https://penguins-eggs.net" target="_blank" rel="noopener">Home</a>
       <!--a class="btn" href="/api/community">🐧 Authors</a-->
       <a class="btn" href="{{.LatestReleaseURL}}" target="_blank" rel="noopener noreferrer" title="Latest Penguins Eggs release on GitHub{{if .HasLatestDownloads}} ({{.LatestDownloads}} downloads){{end}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>{{if .LatestVersion}}Latest: {{.LatestVersion}}{{else}}Latest Release{{end}}{{if .HasLatestDownloads}}<span class="btn-badge" title="{{.LatestDownloads}} downloads on GitHub"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>{{.LatestDownloads}}</span>{{end}}</a>
       <!--a class="btn" href="https://github.com/pieroproietti/penguins-eggs/releases/tag/naked-2026-12-16">🐧 Naked ISOs</a-->
@@ -34,6 +33,63 @@
     <a class="filter-clear" href="{{.ClearFiltersURL}}">Reset filters</a>
   </div>
   {{end}}
+
+  <section class="panel arch-panel" id="arch">
+    <span id="architecture" class="anchor-alias"></span>
+    <div class="arch-header">
+      <h2><a href="#arch" class="anchor-link">Arch</a></h2>
+      {{if gt .TotalEvents 0}}
+      <div class="arch-ratio-track" role="img" aria-label="Architecture distribution bar">
+        {{range .ArchItems}}{{if .HasEvents}}<div class="arch-ratio-seg arch-seg-{{.Tier}}" style="flex-grow:{{.Count}}" title="{{.Key}}: {{.Count}} ({{printf "%.1f" .Percent}}%)"></div>{{end}}{{end}}
+      </div>
+      {{end}}
+    </div>
+    <table class="arch-table">
+      <tbody>
+        <tr>
+          {{range .ArchItems}}
+          <td class="arch-cell">
+            {{if .FilterURL}}
+            <a href="{{.FilterURL}}" class="arch-card arch-theme-{{.Tier}}{{if .Active}} active{{end}}" title="Filter by arch: {{.Key}}">
+              <div class="arch-card-main">
+                <div class="arch-identity">
+                  <span class="arch-chip-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>
+                  </span>
+                  <span class="arch-name">{{.Key}}</span>
+                  {{if .ISALabel}}<span class="arch-isa-badge">{{.ISALabel}}</span>{{end}}
+                </div>
+                <div class="arch-metrics">
+                  <span class="arch-count">{{.Count}}</span>
+                  <span class="arch-pct-pill">{{printf "%.1f" .Percent}}%</span>
+                </div>
+              </div>
+              <div class="bar arch-bar"><div class="fill arch-fill-{{.Tier}}" style="width:{{printf "%.1f" .BarPercent}}%"></div></div>
+            </a>
+            {{else}}
+            <div class="arch-card arch-theme-{{.Tier}}{{if not .HasEvents}} is-empty{{end}}">
+              <div class="arch-card-main">
+                <div class="arch-identity">
+                  <span class="arch-chip-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>
+                  </span>
+                  <span class="arch-name">{{.Key}}</span>
+                  {{if .ISALabel}}<span class="arch-isa-badge">{{.ISALabel}}</span>{{end}}
+                </div>
+                <div class="arch-metrics">
+                  <span class="arch-count">{{.Count}}</span>
+                  <span class="arch-pct-pill">{{printf "%.1f" .Percent}}%</span>
+                </div>
+              </div>
+              <div class="bar arch-bar"><div class="fill arch-fill-{{.Tier}}" style="width:{{printf "%.1f" .BarPercent}}%"></div></div>
+            </div>
+            {{end}}
+          </td>
+          {{end}}
+        </tr>
+      </tbody>
+    </table>
+  </section>
 
   {{if .WorldMapSVG}}
   <section class="panel" id="world-map">

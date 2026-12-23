@@ -18,11 +18,18 @@ import (
 )
 
 func writeMarkdownTable(buf *bytes.Buffer, title, colName string, m map[string]int, total int) {
+	writeMarkdownTableLimited(buf, title, colName, m, total, 0)
+}
+
+func writeMarkdownTableLimited(buf *bytes.Buffer, title, colName string, m map[string]int, total int, maxRows int) {
 	var rows []TableRow
 	if title == "Version" {
 		rows = sortedVersionRows(m, total)
 	} else {
 		rows = sortedRows(m, total)
+	}
+	if maxRows > 0 {
+		rows = limitRowsWithOthers(rows, maxRows, total)
 	}
 	fmt.Fprintf(buf, "### %s\n\n", title)
 
@@ -77,6 +84,38 @@ func formatTextFilters(f CensusFilter) string {
 	return strings.Join(parts, ", ")
 }
 
+func writeMarkdownArchLine(buf *bytes.Buffer, byArch map[string]int, total int) {
+	items := buildArchItems(byArch, total, CensusFilter{})
+	fmt.Fprintf(buf, "### Arch\n\n")
+
+	cols := make([]string, len(items))
+	vals := make([]string, len(items))
+	widths := make([]int, len(items))
+	for i, it := range items {
+		cols[i] = it.Key
+		vals[i] = fmt.Sprintf("%d (%.1f%%)", it.Count, it.Percent)
+		w := len(cols[i])
+		if len(vals[i]) > w {
+			w = len(vals[i])
+		}
+		widths[i] = w
+	}
+
+	buf.WriteString("|")
+	for i, col := range cols {
+		fmt.Fprintf(buf, " %-*s |", widths[i], col)
+	}
+	buf.WriteString("\n|")
+	for _, w := range widths {
+		fmt.Fprintf(buf, "-%s:|", strings.Repeat("-", w))
+	}
+	buf.WriteString("\n|")
+	for i, val := range vals {
+		fmt.Fprintf(buf, " %*s |", widths[i], val)
+	}
+	buf.WriteString("\n\n")
+}
+
 func renderTextSummary(s CensusSummary) string {
 	var buf bytes.Buffer
 	buf.WriteString("# Penguins Eggs Census Report\n\n")
@@ -87,6 +126,8 @@ func renderTextSummary(s CensusSummary) string {
 	fmt.Fprintf(&buf, "- Unique Machines:     %d\n", s.UniqueMachines)
 	fmt.Fprintf(&buf, "- Remasters/Clones:    %d/%d\n", s.ByAction["remaster"], s.RemasterClones)
 	fmt.Fprintf(&buf, "- Sysinstalls/Clones:  %d/%d\n\n", s.ByAction["sysinstall"], s.SysinstallClones)
+
+	writeMarkdownArchLine(&buf, s.ByArch, s.TotalEvents)
 
 	recentSys := s.RecentSysinstalls
 	recentRem := s.RecentRemasters
@@ -102,13 +143,12 @@ func renderTextSummary(s CensusSummary) string {
 	writeMarkdownRecentEvents(&buf, "Recent Remasters", recentRem)
 	writeMarkdownRecentEvents(&buf, "Recent Sysinstalls", recentSys)
 
-	writeMarkdownTable(&buf, "Country", "Country", s.ByCountry, s.TotalEvents)
-	writeMarkdownTable(&buf, "Distro", "Distro", s.ByDistro, s.TotalEvents)
+	writeMarkdownTableLimited(&buf, "Country", "Country", s.ByCountry, s.TotalEvents, maxCountryDistroRows)
+	writeMarkdownTableLimited(&buf, "Distro", "Distro", s.ByDistro, s.TotalEvents, maxCountryDistroRows)
 	writeMarkdownTable(&buf, "Desktop", "Desktop", s.ByDesktop, s.TotalEvents)
 	writeMarkdownTable(&buf, "Display Server", "Display Server", s.ByDisplayServer, s.TotalEvents)
 	writeMarkdownTable(&buf, "Init", "Init", s.ByInit, s.TotalEvents)
 	writeMarkdownTable(&buf, "Virt", "Virt", s.ByVirt, s.TotalEvents)
-	writeMarkdownTable(&buf, "Arch", "Arch", s.ByArch, s.TotalEvents)
 
 	if len(s.WeeklyGrowth) > 0 {
 		writeMarkdownWeeklyGrowth(&buf, s.WeeklyGrowth)

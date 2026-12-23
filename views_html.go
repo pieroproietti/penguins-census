@@ -265,6 +265,8 @@ func buildSocialLinks(socials map[string]string, contact string) []SocialLink {
 	return links
 }
 
+const maxCountryDistroRows = 99
+
 func sortedRows(m map[string]int, total int) []TableRow {
 	rows := make([]TableRow, 0, len(m))
 	for k, count := range m {
@@ -285,6 +287,30 @@ func sortedRows(m map[string]int, total int) []TableRow {
 		return rows[i].Key < rows[j].Key
 	})
 	return rows
+}
+
+func limitRowsWithOthers(rows []TableRow, maxRows int, total int) []TableRow {
+	if maxRows <= 0 || len(rows) <= maxRows {
+		return rows
+	}
+	othersCount := 0
+	for _, r := range rows[maxRows:] {
+		othersCount += r.Count
+	}
+	capped := make([]TableRow, maxRows, maxRows+1)
+	copy(capped, rows[:maxRows])
+	if othersCount > 0 {
+		var pct float64
+		if total > 0 {
+			pct = (float64(othersCount) / float64(total)) * 100.0
+		}
+		capped = append(capped, TableRow{
+			Key:     "others",
+			Count:   othersCount,
+			Percent: pct,
+		})
+	}
+	return capped
 }
 
 func tokenizeVersion(v string) []string {
@@ -456,6 +482,18 @@ type HTMLTableCard struct {
 	Rows    []TableRow
 }
 
+type HTMLArchItem struct {
+	Key        string
+	ISALabel   string
+	Tier       string
+	Count      int
+	Percent    float64
+	BarPercent float64
+	HasEvents  bool
+	FilterURL  string
+	Active     bool
+}
+
 type HTMLAuthorSummaryItem struct {
 	Nickname           string
 	Link               template.URL
@@ -545,9 +583,10 @@ type HTMLSummaryView struct {
 	UniqueMachines    int
 	RemasterCount     int
 	RemasterClones    int
-	SysinstallCount   int
-	SysinstallClones  int
-	Tables            []HTMLTableCard
+	SysinstallCount    int
+	SysinstallClones   int
+	ArchItems          []HTMLArchItem
+	Tables             []HTMLTableCard
 	Authors           []HTMLAuthorSummaryItem
 	Artisans          []HTMLAuthorSummaryItem // Compatibility
 	WorldMapSVG       template.HTML
@@ -709,6 +748,79 @@ func withRowFilters(rows []TableRow, base CensusFilter, field string) []TableRow
 		rows[i].FilterURL, rows[i].Active = toggleFilterURL(base, field, rows[i].Key)
 	}
 	return rows
+}
+
+func buildArchItems(byArch map[string]int, total int, curFilter CensusFilter) []HTMLArchItem {
+	type archSpec struct {
+		key      string
+		isaLabel string
+		tier     string
+	}
+	primary := []archSpec{
+		{key: "amd64", isaLabel: "x86_64", tier: "amd64"},
+		{key: "arm64", isaLabel: "aarch64", tier: "arm64"},
+		{key: "riscv64", isaLabel: "RISC-V", tier: "riscv64"},
+	}
+
+	normCounts := make(map[string]int, len(byArch))
+	extraMap := make(map[string]int)
+	for rawKey, cnt := range byArch {
+		k := strings.ToLower(strings.TrimSpace(rawKey))
+		if k == "" {
+			continue
+		}
+		switch k {
+		case "amd64", "arm64", "riscv64":
+			normCounts[k] += cnt
+		default:
+			if cnt > 0 {
+				extraMap[strings.TrimSpace(rawKey)] += cnt
+			}
+		}
+	}
+
+	makeItem := func(key, isaLabel, tier string, cnt int) HTMLArchItem {
+		var pct float64
+		if total > 0 && cnt > 0 {
+			pct = (float64(cnt) / float64(total)) * 100.0
+		}
+		barPct := 0.0
+		if cnt > 0 {
+			barPct = pct
+			if barPct < 3.0 {
+				barPct = 3.0
+			} else if barPct > 100.0 {
+				barPct = 100.0
+			}
+		}
+		filterURL, active := toggleFilterURL(curFilter, "arch", key)
+		if cnt <= 0 && !active {
+			filterURL = ""
+		}
+		return HTMLArchItem{
+			Key:        key,
+			ISALabel:   isaLabel,
+			Tier:       tier,
+			Count:      cnt,
+			Percent:    pct,
+			BarPercent: barPct,
+			HasEvents:  cnt > 0,
+			FilterURL:  filterURL,
+			Active:     active,
+		}
+	}
+
+	items := make([]HTMLArchItem, 0, len(primary)+len(extraMap))
+	for _, p := range primary {
+		items = append(items, makeItem(p.key, p.isaLabel, p.tier, normCounts[p.key]))
+	}
+	if len(extraMap) > 0 {
+		extraRows := sortedRows(extraMap, total)
+		for _, r := range extraRows {
+			items = append(items, makeItem(r.Key, "", "other", r.Count))
+		}
+	}
+	return items
 }
 
 func buildActiveFilterChips(f CensusFilter) []HTMLActiveFilterChip {
@@ -1202,14 +1314,15 @@ func renderHTMLSummary(s CensusSummary) string {
 		curFilter = *s.Filters
 	}
 
+	archItems := buildArchItems(s.ByArch, s.TotalEvents, curFilter)
+
 	tables := []HTMLTableCard{
-		{ID: "country", Title: "Country", ColName: "Country", Rows: withRowFilters(sortedRows(s.ByCountry, s.TotalEvents), curFilter, "country")},
-		{ID: "distro", Title: "Distro", ColName: "Distro", Rows: withRowFilters(sortedRows(s.ByDistro, s.TotalEvents), curFilter, "distro")},
+		{ID: "country", Title: "Country", ColName: "Country", Rows: limitRowsWithOthers(withRowFilters(sortedRows(s.ByCountry, s.TotalEvents), curFilter, "country"), maxCountryDistroRows, s.TotalEvents)},
+		{ID: "distro", Title: "Distro", ColName: "Distro", Rows: limitRowsWithOthers(withRowFilters(sortedRows(s.ByDistro, s.TotalEvents), curFilter, "distro"), maxCountryDistroRows, s.TotalEvents)},
 		{ID: "desktop", Title: "Desktop", ColName: "Desktop", Rows: withRowFilters(sortedRows(s.ByDesktop, s.TotalEvents), curFilter, "desktop")},
 		{ID: "display-server", Title: "Display Server", ColName: "Display Server", Aliases: []string{"display_server"}, Rows: withRowFilters(sortedRows(s.ByDisplayServer, s.TotalEvents), curFilter, "display_server")},
 		{ID: "init-system", Title: "Init System", ColName: "Init", Aliases: []string{"init"}, Rows: withRowFilters(sortedRows(s.ByInit, s.TotalEvents), curFilter, "init")},
 		{ID: "virtualization", Title: "Virtualization", ColName: "Virt", Aliases: []string{"virt"}, Rows: withRowFilters(sortedRows(s.ByVirt, s.TotalEvents), curFilter, "virt")},
-		{ID: "arch", Title: "Arch", ColName: "Arch", Rows: withRowFilters(sortedRows(s.ByArch, s.TotalEvents), curFilter, "arch")},
 	}
 
 	rawAuthors := s.Authors
@@ -1464,6 +1577,7 @@ func renderHTMLSummary(s CensusSummary) string {
 		RemasterClones:    s.RemasterClones,
 		SysinstallCount:   s.ByAction["sysinstall"],
 		SysinstallClones:  s.SysinstallClones,
+		ArchItems:         archItems,
 		Tables:            tables,
 		Authors:           authorItems,
 		Artisans:          authorItems,

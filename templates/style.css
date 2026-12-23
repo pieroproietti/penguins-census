@@ -329,12 +329,271 @@ th {
 }
 
 #world-map,
+#arch,
 #recent-remasters,
 #recent-sysinstalls,
 #weekly-growth,
 #daily-growth,
 #top-remasters {
   margin-bottom: 1.75rem;
+}
+
+/* Horizontal Single-Line Architecture Panel */
+.arch-panel {
+  padding: 0.95rem 1.25rem 1.05rem;
+}
+
+.arch-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.arch-header h2 {
+  margin: 0;
+}
+
+.arch-ratio-track {
+  display: flex;
+  flex: 1;
+  max-width: 320px;
+  height: 7px;
+  padding: 1px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  gap: 2px;
+  overflow: hidden;
+}
+
+.arch-ratio-seg {
+  height: 100%;
+  min-width: 8px;
+  border-radius: 9999px;
+}
+
+.arch-seg-amd64,
+.arch-fill-amd64 {
+  background: linear-gradient(90deg, #0284c7, #38bdf8);
+}
+
+.arch-seg-arm64,
+.arch-fill-arm64 {
+  background: linear-gradient(90deg, #059669, #34d399);
+}
+
+.arch-seg-riscv64,
+.arch-fill-riscv64 {
+  background: linear-gradient(90deg, #7c3aed, #a78bfa);
+}
+
+.arch-seg-other,
+.arch-fill-other {
+  background: linear-gradient(90deg, #d97706, #fbbf24);
+}
+
+.arch-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0.75rem 0;
+  margin: 0 -0.75rem;
+  width: calc(100% + 1.5rem);
+}
+
+.arch-table td.arch-cell {
+  padding: 0;
+  border-bottom: none;
+  vertical-align: stretch;
+}
+
+.arch-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.55rem;
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.62), rgba(15, 23, 42, 0.85));
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 8px;
+  padding: 0.72rem 0.9rem 0.68rem;
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.15s ease, background-color 0.18s ease;
+}
+
+a.arch-card:hover {
+  transform: translateY(-1px);
+}
+
+a.arch-card.arch-theme-amd64:hover,
+.arch-card.arch-theme-amd64.active {
+  border-color: rgba(56, 189, 248, 0.65);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.2), 0 4px 12px rgba(2, 132, 199, 0.15);
+}
+
+a.arch-card.arch-theme-arm64:hover,
+.arch-card.arch-theme-arm64.active {
+  border-color: rgba(52, 211, 153, 0.65);
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.2), 0 4px 12px rgba(5, 150, 105, 0.15);
+}
+
+a.arch-card.arch-theme-riscv64:hover,
+.arch-card.arch-theme-riscv64.active {
+  border-color: rgba(167, 139, 250, 0.65);
+  box-shadow: 0 0 0 1px rgba(167, 139, 250, 0.2), 0 4px 12px rgba(124, 58, 237, 0.15);
+}
+
+a.arch-card.arch-theme-other:hover,
+.arch-card.arch-theme-other.active {
+  border-color: rgba(251, 191, 36, 0.65);
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.2), 0 4px 12px rgba(217, 119, 6, 0.15);
+}
+
+.arch-card.is-empty {
+  opacity: 0.68;
+}
+
+.arch-card-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.arch-identity {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.arch-chip-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  flex-shrink: 0;
+}
+
+.arch-theme-amd64 .arch-chip-icon {
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.30);
+}
+
+.arch-theme-arm64 .arch-chip-icon {
+  color: #34d399;
+  background: rgba(52, 211, 153, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.30);
+}
+
+.arch-theme-riscv64 .arch-chip-icon {
+  color: #a78bfa;
+  background: rgba(167, 139, 250, 0.14);
+  border: 1px solid rgba(167, 139, 250, 0.30);
+}
+
+.arch-theme-other .arch-chip-icon {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.30);
+}
+
+.arch-name {
+  font-weight: 700;
+  font-size: 0.98rem;
+  letter-spacing: 0.01em;
+  color: var(--text);
+}
+
+.arch-isa-badge {
+  display: inline-flex;
+  align-items: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: rgba(148, 163, 184, 0.10);
+  border: 1px solid rgba(148, 163, 184, 0.20);
+  padding: 0.08rem 0.38rem;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.arch-metrics {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
+}
+
+.arch-count {
+  font-size: 1.18rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.arch-theme-amd64 .arch-pct-pill {
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.13);
+  border: 1px solid rgba(56, 189, 248, 0.26);
+}
+
+.arch-theme-arm64 .arch-pct-pill {
+  color: #6ee7b7;
+  background: rgba(52, 211, 153, 0.13);
+  border: 1px solid rgba(52, 211, 153, 0.26);
+}
+
+.arch-theme-riscv64 .arch-pct-pill {
+  color: #c4b5fd;
+  background: rgba(167, 139, 250, 0.13);
+  border: 1px solid rgba(167, 139, 250, 0.26);
+}
+
+.arch-theme-other .arch-pct-pill {
+  color: #fde68a;
+  background: rgba(251, 191, 36, 0.13);
+  border: 1px solid rgba(251, 191, 36, 0.26);
+}
+
+.arch-pct-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.42rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.arch-bar {
+  height: 5px;
+  margin-top: 0;
+  background: rgba(148, 163, 184, 0.10);
+  border-radius: 9999px;
+}
+
+@media (max-width: 720px) {
+  .arch-table,
+  .arch-table tbody,
+  .arch-table tr,
+  .arch-table td.arch-cell {
+    display: block;
+    width: 100%;
+    margin: 0;
+  }
+  .arch-table tr {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.65rem;
+  }
 }
 
 .world-map-wrap {
