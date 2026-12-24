@@ -1217,6 +1217,7 @@ func summarizeIndexedRecordsAt(records []indexedCensusRecord, activeProfiles []C
 			Distro:        ir.distroNorm,
 			Desktop:       ir.desktopNorm,
 			DisplayServer: ir.displayServerNorm,
+			Arch:          ir.archTrim,
 			EggsVersion:   ir.versionTrim,
 			Clone:         r.Options.Clone,
 			Remaster:      r.Action == "remaster",
@@ -1400,12 +1401,18 @@ func summarizeIndexedRecordsAt(records []indexedCensusRecord, activeProfiles []C
 			if !ok {
 				ref = sysinstallByParent[pid]
 			}
-			var country, distro, desktop string
+			var country, distro, desktop, arch string
 			var refRec CensusRecord
 			if ref != nil {
 				country = ref.countryNorm
 				distro = ref.distroNorm
 				desktop = ref.desktopNorm
+				arch = ref.archTrim
+				if arch == "" {
+					if sysRef := sysinstallByParent[pid]; sysRef != nil {
+						arch = sysRef.archTrim
+					}
+				}
 				refRec = ref.rec
 			} else {
 				country = "XX"
@@ -1429,6 +1436,7 @@ func summarizeIndexedRecordsAt(records []indexedCensusRecord, activeProfiles []C
 				Country:        country,
 				Distro:         distro,
 				Desktop:        desktop,
+				Arch:           arch,
 				AuthorNickname: authorNick,
 				AuthorURL:      authorURL,
 				Installs:       count,

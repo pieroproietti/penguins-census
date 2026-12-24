@@ -124,6 +124,7 @@ type RecentEvent struct {
 	Distro          string `json:"distro"`
 	Desktop         string `json:"desktop"`
 	DisplayServer   string `json:"display_server"`
+	Arch            string `json:"arch,omitempty"`
 	EggsVersion     string `json:"eggs_version,omitempty"`
 	Clone           bool   `json:"clone"`
 	Remaster        bool   `json:"remaster"`
@@ -171,6 +172,7 @@ type TopRemasterItem struct {
 	Country        string `json:"country"`
 	Distro         string `json:"distro"`
 	Desktop        string `json:"desktop"`
+	Arch           string `json:"arch,omitempty"`
 	AuthorNickname string `json:"author_nickname,omitempty"`
 	AuthorURL      string `json:"author_url,omitempty"`
 	Installs       int    `json:"installs"`

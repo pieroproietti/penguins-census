@@ -525,6 +525,9 @@ type HTMLRecentEventItem struct {
 	DisplayServer          string
 	DisplayServerFilterURL string
 	DisplayServerActive    bool
+	Arch                   string
+	ArchFilterURL          string
+	ArchActive             bool
 	EggsVersion            string
 	VersionFilterURL       string
 	VersionActive          bool
@@ -565,6 +568,9 @@ type HTMLTopRemasterItem struct {
 	Desktop          string
 	DesktopFilterURL string
 	DesktopActive    bool
+	Arch             string
+	ArchFilterURL    string
+	ArchActive       bool
 	Installs         int
 	InstallPercent   float64
 }
@@ -1408,6 +1414,7 @@ func renderHTMLSummary(s CensusSummary) string {
 			distroURL, distroActive := toggleFilterURL(curFilter, "distro", e.Distro)
 			desktopURL, desktopActive := toggleFilterURL(curFilter, "desktop", e.Desktop)
 			dsURL, dsActive := toggleFilterURL(curFilter, "display_server", e.DisplayServer)
+			archURL, archActive := toggleFilterURL(curFilter, "arch", e.Arch)
 			verURL, verActive := toggleFilterURL(curFilter, "version", e.EggsVersion)
 			items = append(items, HTMLRecentEventItem{
 				Date:                   date,
@@ -1425,6 +1432,9 @@ func renderHTMLSummary(s CensusSummary) string {
 				DisplayServer:          e.DisplayServer,
 				DisplayServerFilterURL: dsURL,
 				DisplayServerActive:    dsActive,
+				Arch:                   e.Arch,
+				ArchFilterURL:          archURL,
+				ArchActive:             archActive,
 				EggsVersion:            e.EggsVersion,
 				VersionFilterURL:       verURL,
 				VersionActive:          verActive,
@@ -1530,6 +1540,7 @@ func renderHTMLSummary(s CensusSummary) string {
 		countryURL, countryActive := toggleFilterURL(curFilter, "country", tr.Country)
 		distroURL, distroActive := toggleFilterURL(curFilter, "distro", tr.Distro)
 		desktopURL, desktopActive := toggleFilterURL(curFilter, "desktop", tr.Desktop)
+		archURL, archActive := toggleFilterURL(curFilter, "arch", tr.Arch)
 		topRemasterItems = append(topRemasterItems, HTMLTopRemasterItem{
 			Rank:             rank,
 			Tier:             tier,
@@ -1546,6 +1557,9 @@ func renderHTMLSummary(s CensusSummary) string {
 			Desktop:          tr.Desktop,
 			DesktopFilterURL: desktopURL,
 			DesktopActive:    desktopActive,
+			Arch:             tr.Arch,
+			ArchFilterURL:    archURL,
+			ArchActive:       archActive,
 			Installs:         tr.Installs,
 			InstallPercent:   installPct,
 		})

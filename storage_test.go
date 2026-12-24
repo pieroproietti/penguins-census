@@ -273,6 +273,7 @@ func TestRecentEventsLimitAndOrder(t *testing.T) {
 		`id="recent-sysinstalls"`,
 		`id="recent-remasters"`,
 		"<th>Date</th>",
+		"<th>Arch</th>",
 		"<th>Version</th>",
 		"<th class=\"center\">Clone</th>",
 		"popos",
@@ -294,7 +295,7 @@ func TestRecentEventsLimitAndOrder(t *testing.T) {
 	for _, expected := range []string{
 		"### Recent Sysinstalls",
 		"### Recent Remasters",
-		"| Date                | Country | Distro | Desktop | Display Server | Version | Clone |",
+		"| Date                | Country | Distro | Desktop | Display Server | Arch    | Version | Clone |",
 		"popos",
 		"10.0",
 		"mint",
@@ -594,10 +595,10 @@ func TestWeeklyGrowthAndTopRemasters(t *testing.T) {
 	tmpDir := t.TempDir()
 	dataFile := filepath.Join(tmpDir, "census.jsonl")
 	lines := strings.Join([]string{
-		`{"timestamp":"2026-10-22T10:00:00Z","country":"JP","uuid":"rem-uuid-1111","action":"remaster","distro":{"id":"ubuntu"},"system":{"desktop":"xfce"}}`,
-		`{"timestamp":"2026-10-23T10:00:00Z","country":"JP","uuid":"rem-uuid-1111","action":"remaster","distro":{"id":"ubuntu"},"system":{"desktop":"xfce"}}`,
-		`{"timestamp":"2026-11-24T10:00:00Z","country":"JP","uuid":"inst-uuid-2222","parent_id":"rem-uuid-1111","action":"sysinstall","distro":{"id":"ubuntu"},"system":{"desktop":"xfce"}}`,
-		`{"timestamp":"2026-11-25T10:00:00Z","country":"JP","uuid":"inst-uuid-3333","parent_id":"rem-uuid-1111","action":"sysinstall","distro":{"id":"ubuntu"},"system":{"desktop":"xfce"}}`,
+		`{"timestamp":"2026-10-22T10:00:00Z","country":"JP","uuid":"rem-uuid-1111","action":"remaster","distro":{"id":"ubuntu"},"system":{"arch":"arm64","desktop":"xfce"}}`,
+		`{"timestamp":"2026-10-23T10:00:00Z","country":"JP","uuid":"rem-uuid-1111","action":"remaster","distro":{"id":"ubuntu"},"system":{"arch":"arm64","desktop":"xfce"}}`,
+		`{"timestamp":"2026-11-24T10:00:00Z","country":"JP","uuid":"inst-uuid-2222","parent_id":"rem-uuid-1111","action":"sysinstall","distro":{"id":"ubuntu"},"system":{"arch":"arm64","desktop":"xfce"}}`,
+		`{"timestamp":"2026-11-25T10:00:00Z","country":"JP","uuid":"inst-uuid-3333","parent_id":"rem-uuid-1111","action":"sysinstall","distro":{"id":"ubuntu"},"system":{"arch":"arm64","desktop":"xfce"}}`,
 	}, "\n") + "\n"
 	if err := os.WriteFile(dataFile, []byte(lines), 0644); err != nil {
 		t.Fatalf("write census.jsonl: %v", err)
@@ -624,12 +625,12 @@ func TestWeeklyGrowthAndTopRemasters(t *testing.T) {
 		t.Fatalf("expected 1 top remaster, got %d", len(sum.TopRemasters))
 	}
 	tr := sum.TopRemasters[0]
-	if tr.ParentID != "rem-uuid-1111" || tr.Installs != 2 || tr.Country != "JP" || tr.Distro != "ubuntu" {
+	if tr.ParentID != "rem-uuid-1111" || tr.Installs != 2 || tr.Country != "JP" || tr.Distro != "ubuntu" || tr.Arch != "arm64" {
 		t.Errorf("unexpected top remaster: %+v", tr)
 	}
 
 	htmlOut := renderHTMLSummary(sum)
-	for _, want := range []string{`id="weekly-growth"`, `>Weekly</a>`, `id="top-remasters"`, `>Most installed respin</a>`, "2026-10-19 .. 2026-10-25", "rem-uuid"} {
+	for _, want := range []string{`id="weekly-growth"`, `>Weekly</a>`, `id="top-remasters"`, `>Most installed respin</a>`, "2026-10-19 .. 2026-10-25", "rem-uuid", `title="Filter by arch: arm64">arm64</a>`} {
 		if !strings.Contains(htmlOut, want) {
 			t.Errorf("expected HTML output to contain %q", want)
 		}

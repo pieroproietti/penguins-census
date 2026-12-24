@@ -118,13 +118,14 @@
           <th>Distro</th>
           <th>Desktop</th>
           <th>Display Server</th>
+          <th>Arch</th>
           <th>Version</th>
           <th class="center">Clone</th>
         </tr>
       </thead>
       <tbody>
         {{if not .RecentRemasters}}
-        <tr><td colspan="7" class="empty">No remasters recorded yet</td></tr>
+        <tr><td colspan="8" class="empty">No remasters recorded yet</td></tr>
         {{else}}
         {{range .RecentRemasters}}
         <tr>
@@ -138,6 +139,7 @@
           </td>
           <td><a href="{{.DesktopFilterURL}}" class="filter-link{{if .DesktopActive}} active{{end}}" title="Filter by desktop: {{.Desktop}}">{{.Desktop}}</a></td>
           <td><a href="{{.DisplayServerFilterURL}}" class="filter-link{{if .DisplayServerActive}} active{{end}}" title="Filter by display server: {{.DisplayServer}}">{{.DisplayServer}}</a></td>
+          <td>{{if .Arch}}<a href="{{.ArchFilterURL}}" class="filter-link{{if .ArchActive}} active{{end}}" title="Filter by arch: {{.Arch}}">{{.Arch}}</a>{{else}}<span class="muted">&mdash;</span>{{end}}</td>
           <td>{{if .EggsVersion}}<a href="{{.VersionFilterURL}}" class="filter-link{{if .VersionActive}} active{{end}}" title="Filter by version: {{.EggsVersion}}">{{.EggsVersion}}</a>{{else}}<span class="muted">&mdash;</span>{{end}}</td>
           <td class="center">{{if .Clone}}<span class="check">&#10003;</span>{{else}}<span class="muted">&mdash;</span>{{end}}</td>
         </tr>
@@ -157,13 +159,14 @@
           <th>Distro</th>
           <th>Desktop</th>
           <th>Display Server</th>
+          <th>Arch</th>
           <th>Version</th>
           <th class="center">Clone</th>
         </tr>
       </thead>
       <tbody>
         {{if not .RecentSysinstalls}}
-        <tr><td colspan="7" class="empty">No sysinstalls recorded yet</td></tr>
+        <tr><td colspan="8" class="empty">No sysinstalls recorded yet</td></tr>
         {{else}}
         {{range .RecentSysinstalls}}
         <tr>
@@ -177,6 +180,7 @@
           </td>
           <td><a href="{{.DesktopFilterURL}}" class="filter-link{{if .DesktopActive}} active{{end}}" title="Filter by desktop: {{.Desktop}}">{{.Desktop}}</a></td>
           <td><a href="{{.DisplayServerFilterURL}}" class="filter-link{{if .DisplayServerActive}} active{{end}}" title="Filter by display server: {{.DisplayServer}}">{{.DisplayServer}}</a></td>
+          <td>{{if .Arch}}<a href="{{.ArchFilterURL}}" class="filter-link{{if .ArchActive}} active{{end}}" title="Filter by arch: {{.Arch}}">{{.Arch}}</a>{{else}}<span class="muted">&mdash;</span>{{end}}</td>
           <td>{{if .EggsVersion}}<a href="{{.VersionFilterURL}}" class="filter-link{{if .VersionActive}} active{{end}}" title="Filter by version: {{.EggsVersion}}">{{.EggsVersion}}</a>{{else}}<span class="muted">&mdash;</span>{{end}}</td>
           <td class="center">{{if .Clone}}<span class="check">&#10003;</span>{{else}}<span class="muted">&mdash;</span>{{end}}</td>
         </tr>
@@ -271,6 +275,7 @@
           <th>Country</th>
           <th>Distro</th>
           <th>Desktop</th>
+          <th>Arch</th>
           <th class="num installs-col">Installs</th>
         </tr>
       </thead>
@@ -296,6 +301,7 @@
             {{end}}
           </td>
           <td><a href="{{.DesktopFilterURL}}" class="filter-link{{if .DesktopActive}} active{{end}}" title="Filter by desktop: {{.Desktop}}">{{.Desktop}}</a></td>
+          <td>{{if .Arch}}<a href="{{.ArchFilterURL}}" class="filter-link{{if .ArchActive}} active{{end}}" title="Filter by arch: {{.Arch}}">{{.Arch}}</a>{{else}}<span class="muted">&mdash;</span>{{end}}</td>
           <td class="num installs-col">
             <span class="installs-count">{{.Installs}}</span>
             <div class="bar"><div class="fill{{if .Tier}} fill-{{.Tier}}{{end}}" style="width:{{printf "%.1f" .InstallPercent}}%"></div></div>

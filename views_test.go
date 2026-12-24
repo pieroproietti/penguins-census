@@ -833,9 +833,9 @@ func TestTopRemastersTrophies(t *testing.T) {
 		TotalEvents:    120,
 		UniqueMachines: 80,
 		TopRemasters: []TopRemasterItem{
-			{ParentID: "gold-1111-aaaa", Country: "IT", Distro: "debian", Desktop: "xfce", AuthorNickname: "piero", AuthorURL: "https://penguins-eggs.net", Installs: 50},
-			{ParentID: "silv-2222-bbbb", Country: "US", Distro: "ubuntu", Desktop: "gnome", Installs: 30},
-			{ParentID: "bron-3333-cccc", Country: "DE", Distro: "arch", Desktop: "kde", Installs: 20},
+			{ParentID: "gold-1111-aaaa", Country: "IT", Distro: "debian", Desktop: "xfce", Arch: "amd64", AuthorNickname: "piero", AuthorURL: "https://penguins-eggs.net", Installs: 50},
+			{ParentID: "silv-2222-bbbb", Country: "US", Distro: "ubuntu", Desktop: "gnome", Arch: "arm64", Installs: 30},
+			{ParentID: "bron-3333-cccc", Country: "DE", Distro: "arch", Desktop: "kde", Arch: "riscv64", Installs: 20},
 			{ParentID: "four-4444-dddd", Country: "BR", Distro: "devuan", Desktop: "headless/cli", Installs: 10},
 		},
 	}
@@ -856,6 +856,9 @@ func TestTopRemastersTrophies(t *testing.T) {
 		`fill-bronze" style="width:40.0%"`,
 		`<span class="rank-badge">#4</span>`,
 		`class="fill" style="width:20.0%"`,
+		`title="Filter by arch: amd64">amd64</a>`,
+		`title="Filter by arch: arm64">arm64</a>`,
+		`title="Filter by arch: riscv64">riscv64</a>`,
 	} {
 		if !strings.Contains(htmlOut, want) {
 			t.Errorf("expected Most installed respin HTML to contain %q", want)
@@ -876,6 +879,8 @@ func TestTopRemastersTrophies(t *testing.T) {
 		"#2 (Silver)",
 		"#3 (Bronze)",
 		"#4",
+		"| Rank        | Source ID | Country | Distro | Desktop | Arch    | Installs |",
+		"riscv64",
 	} {
 		if !strings.Contains(txtOut, want) {
 			t.Errorf("expected Most installed respin text summary to contain %q", want)

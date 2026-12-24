@@ -203,8 +203,8 @@ func writeMarkdownDailyGrowth(buf *bytes.Buffer, list []DailyTrendItem) {
 
 func writeMarkdownTopRemasters(buf *bytes.Buffer, list []TopRemasterItem) {
 	fmt.Fprintf(buf, "### Most installed respin\n\n")
-	fmt.Fprintf(buf, "| Rank        | Source ID | Country | Distro | Desktop | Installs |\n")
-	fmt.Fprintf(buf, "|-------------|-----------|---------|--------|---------|---------:|\n")
+	fmt.Fprintf(buf, "| Rank        | Source ID | Country | Distro | Desktop | Arch    | Installs |\n")
+	fmt.Fprintf(buf, "|-------------|-----------|---------|--------|---------|---------|---------:|\n")
 	for i, tr := range list {
 		rankLabel := fmt.Sprintf("#%d", i+1)
 		switch i {
@@ -227,8 +227,12 @@ func writeMarkdownTopRemasters(buf *bytes.Buffer, list []TopRemasterItem) {
 			}
 			distro = fmt.Sprintf("%s (%s)", tr.Distro, nick)
 		}
-		fmt.Fprintf(buf, "| %-11s | %-9s | %-7s | %-6s | %-7s | %8d |\n",
-			rankLabel, shortID, tr.Country, distro, tr.Desktop, tr.Installs)
+		arch := tr.Arch
+		if arch == "" {
+			arch = "-"
+		}
+		fmt.Fprintf(buf, "| %-11s | %-9s | %-7s | %-6s | %-7s | %-7s | %8d |\n",
+			rankLabel, shortID, tr.Country, distro, tr.Desktop, arch, tr.Installs)
 	}
 	buf.WriteString("\n")
 }
@@ -356,10 +360,10 @@ func writeMarkdownTopInstallations(buf *bytes.Buffer, list []TopInstallation) {
 
 func writeMarkdownRecentEvents(buf *bytes.Buffer, title string, events []RecentEvent) {
 	fmt.Fprintf(buf, "### %s\n\n", title)
-	fmt.Fprintf(buf, "| Date                | Country | Distro | Desktop | Display Server | Version | Clone |\n")
-	fmt.Fprintf(buf, "|---------------------|---------|--------|---------|----------------|---------|:-----:|\n")
+	fmt.Fprintf(buf, "| Date                | Country | Distro | Desktop | Display Server | Arch    | Version | Clone |\n")
+	fmt.Fprintf(buf, "|---------------------|---------|--------|---------|----------------|---------|---------|:-----:|\n")
 	if len(events) == 0 {
-		fmt.Fprintf(buf, "| (no data)           | -       | -      | -       | -              | -       | -     |\n\n")
+		fmt.Fprintf(buf, "| (no data)           | -       | -      | -       | -              | -       | -       | -     |\n\n")
 		return
 	}
 	for _, ev := range events {
@@ -370,6 +374,10 @@ func writeMarkdownRecentEvents(buf *bytes.Buffer, title string, events []RecentE
 		date := formatTimeAgo(ev.Date)
 		if date == "" {
 			date = "-"
+		}
+		arch := ev.Arch
+		if arch == "" {
+			arch = "-"
 		}
 		ver := ev.EggsVersion
 		if ver == "" {
@@ -383,7 +391,7 @@ func writeMarkdownRecentEvents(buf *bytes.Buffer, title string, events []RecentE
 			}
 			distroDisplay = fmt.Sprintf("%s (%s)", ev.Distro, nick)
 		}
-		fmt.Fprintf(buf, "| %-19s | %-7s | %-6s | %-7s | %-14s | %-7s | %-5s |\n", date, ev.Country, distroDisplay, ev.Desktop, ev.DisplayServer, ver, clone)
+		fmt.Fprintf(buf, "| %-19s | %-7s | %-6s | %-7s | %-14s | %-7s | %-7s | %-5s |\n", date, ev.Country, distroDisplay, ev.Desktop, ev.DisplayServer, arch, ver, clone)
 	}
 	buf.WriteString("\n")
 }
