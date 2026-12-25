@@ -29,7 +29,7 @@ func writeMarkdownTableLimited(buf *bytes.Buffer, title, colName string, m map[s
 		rows = sortedRows(m, total)
 	}
 	if maxRows > 0 {
-		rows = limitRowsWithOthers(rows, maxRows, total)
+		rows = flattenRowsWithOther(rows, maxRows, total)
 	}
 	fmt.Fprintf(buf, "### %s\n\n", title)
 
@@ -143,8 +143,13 @@ func renderTextSummary(s CensusSummary) string {
 	writeMarkdownRecentEvents(&buf, "Recent Remasters", recentRem)
 	writeMarkdownRecentEvents(&buf, "Recent Sysinstalls", recentSys)
 
-	writeMarkdownTableLimited(&buf, "Country", "Country", s.ByCountry, s.TotalEvents, maxCountryDistroRows)
-	writeMarkdownTableLimited(&buf, "Distro", "Distro", s.ByDistro, s.TotalEvents, maxCountryDistroRows)
+	var curFilter CensusFilter
+	if s.Filters != nil {
+		curFilter = *s.Filters
+	}
+	cdLimit := equalizedCountryDistroLimit(len(s.ByCountry), len(s.ByDistro), curFilter)
+	writeMarkdownTableLimited(&buf, "Country", "Country", s.ByCountry, s.TotalEvents, cdLimit)
+	writeMarkdownTableLimited(&buf, "Distro", "Distro", s.ByDistro, s.TotalEvents, cdLimit)
 	writeMarkdownTable(&buf, "Desktop", "Desktop", s.ByDesktop, s.TotalEvents)
 	writeMarkdownTable(&buf, "Display Server", "Display Server", s.ByDisplayServer, s.TotalEvents)
 	writeMarkdownTable(&buf, "Init", "Init", s.ByInit, s.TotalEvents)

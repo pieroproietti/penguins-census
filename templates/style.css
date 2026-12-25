@@ -153,7 +153,9 @@ h1 {
   border-color: var(--accent);
 }
 
-.card:target, .panel:target {
+.card:target,
+.panel:target,
+.panel:has(.table-expand-wrap:target) {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-bg);
 }
@@ -192,6 +194,73 @@ h1 {
   margin: 0 0 0.75rem 0;
   font-size: 1.05rem;
   color: var(--text);
+}
+
+.panel-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.panel-title-row h2 {
+  margin: 0;
+}
+
+.table-expand-wrap {
+  scroll-margin-top: 2.5rem;
+}
+
+.table-expand-wrap .extra-row,
+.table-expand-wrap .collapse-btn,
+.table-expand-wrap .collapse-footer-row {
+  display: none;
+}
+
+.table-expand-wrap:target .other-summary-row {
+  display: none;
+}
+
+.table-expand-wrap:target .extra-row,
+.table-expand-wrap:target .collapse-footer-row {
+  display: table-row;
+}
+
+.table-expand-wrap:target .collapse-btn {
+  display: inline-flex;
+}
+
+.other-btn,
+.collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  background: var(--accent-bg);
+  color: var(--accent);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  padding: 0 0.55rem;
+  border-radius: 9999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.35;
+  text-decoration: none;
+  vertical-align: baseline;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.other-btn:hover,
+.collapse-btn:hover {
+  background: var(--accent);
+  color: #0f172a;
+  border-color: var(--accent);
+}
+
+.collapse-footer-cell {
+  text-align: center;
+  padding-top: 0.65rem;
+  border-bottom: none;
 }
 
 .anchor-link {

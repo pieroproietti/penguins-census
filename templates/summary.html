@@ -191,23 +191,29 @@
   </section>
 
   <div class="grid">
-    {{range .Tables}}
-    <section class="panel" id="{{.ID}}">
-      {{range .Aliases}}<span id="{{.}}" class="anchor-alias"></span>{{end}}
-      <h2><a href="#{{.ID}}" class="anchor-link">{{.Title}}</a></h2>
+    {{range $card := .Tables}}
+    <section class="panel" id="{{$card.ID}}">
+      {{range $card.Aliases}}<span id="{{.}}" class="anchor-alias"></span>{{end}}
+      {{if $card.ExpandID}}<div id="{{$card.ExpandID}}" class="table-expand-wrap">{{end}}
+      <div class="panel-title-row">
+        <h2><a href="#{{$card.ID}}" class="anchor-link">{{$card.Title}}</a></h2>
+        {{if $card.OtherRow}}
+        <a href="#{{$card.ID}}" class="collapse-btn" title="Collapse full {{$card.Title}} list">Collapse &times;</a>
+        {{end}}
+      </div>
       <table>
         <thead>
           <tr>
-            <th>{{.ColName}}</th>
+            <th>{{$card.ColName}}</th>
             <th class="num">Count</th>
             <th class="num">Share</th>
           </tr>
         </thead>
         <tbody>
-          {{if not .Rows}}
+          {{if not $card.Rows}}
           <tr><td colspan="3" class="empty">No events recorded yet</td></tr>
           {{else}}
-          {{range .Rows}}
+          {{range $card.Rows}}
           <tr>
             <td>
               {{if .FilterURL}}<a href="{{.FilterURL}}" class="label filter-link{{if .Active}} active{{end}}" title="Filter by {{.Key}}">{{.Key}}</a>{{else}}<span class="label">{{.Key}}</span>{{end}}
@@ -217,9 +223,35 @@
             <td class="num">{{printf "%.1f" .Percent}}%</td>
           </tr>
           {{end}}
+          {{if $card.OtherRow}}
+          <tr class="other-summary-row">
+            <td>
+              <a href="#{{$card.ExpandID}}" class="other-btn" title="Show all {{$card.TotalDistinct}} (+{{$card.HiddenCount}} more)">other</a>
+              <div class="bar"><div class="fill" style="width:{{printf "%.1f" $card.OtherRow.Percent}}%"></div></div>
+            </td>
+            <td class="num">{{$card.OtherRow.Count}}</td>
+            <td class="num">{{printf "%.1f" $card.OtherRow.Percent}}%</td>
+          </tr>
+          {{range $card.ExtraRows}}
+          <tr class="extra-row">
+            <td>
+              {{if .FilterURL}}<a href="{{.FilterURL}}" class="label filter-link{{if .Active}} active{{end}}" title="Filter by {{.Key}}">{{.Key}}</a>{{else}}<span class="label">{{.Key}}</span>{{end}}
+              <div class="bar"><div class="fill" style="width:{{printf "%.1f" .Percent}}%"></div></div>
+            </td>
+            <td class="num">{{.Count}}</td>
+            <td class="num">{{printf "%.1f" .Percent}}%</td>
+          </tr>
+          {{end}}
+          <tr class="collapse-footer-row">
+            <td colspan="3" class="collapse-footer-cell">
+              <a href="#{{$card.ID}}" class="collapse-btn" title="Collapse full {{$card.Title}} list">Collapse &uarr;</a>
+            </td>
+          </tr>
+          {{end}}
           {{end}}
         </tbody>
       </table>
+      {{if $card.ExpandID}}</div>{{end}}
     </section>
     {{end}}
   </div>

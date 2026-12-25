@@ -265,7 +265,57 @@ func buildSocialLinks(socials map[string]string, contact string) []SocialLink {
 	return links
 }
 
-const maxCountryDistroRows = 99
+const maxCountryDistroTableRows = 100
+
+func equalizedCountryDistroLimit(nCountry, nDistro int, curFilter CensusFilter) int {
+	if curFilter.Country != "" || curFilter.Distro != "" || nCountry <= 1 || nDistro <= 1 {
+		return maxCountryDistroTableRows
+	}
+	limit := maxCountryDistroTableRows
+	if nCountry < limit {
+		limit = nCountry
+	}
+	if nDistro < limit {
+		limit = nDistro
+	}
+	return limit
+}
+
+func splitRowsWithOther(rows []TableRow, maxTotalRows int, total int) (visible []TableRow, other *TableRow, extra []TableRow) {
+	if maxTotalRows <= 0 || len(rows) <= maxTotalRows {
+		return rows, nil, nil
+	}
+	keep := maxTotalRows - 1
+	if keep < 0 {
+		keep = 0
+	}
+	visible = rows[:keep]
+	extra = rows[keep:]
+	otherCount := 0
+	for _, r := range extra {
+		otherCount += r.Count
+	}
+	var pct float64
+	if total > 0 {
+		pct = (float64(otherCount) / float64(total)) * 100.0
+	}
+	other = &TableRow{
+		Key:     "other",
+		Count:   otherCount,
+		Percent: pct,
+	}
+	return visible, other, extra
+}
+
+func flattenRowsWithOther(rows []TableRow, maxTotalRows int, total int) []TableRow {
+	visible, other, _ := splitRowsWithOther(rows, maxTotalRows, total)
+	if other == nil {
+		return visible
+	}
+	capped := make([]TableRow, len(visible), len(visible)+1)
+	copy(capped, visible)
+	return append(capped, *other)
+}
 
 func sortedRows(m map[string]int, total int) []TableRow {
 	rows := make([]TableRow, 0, len(m))
@@ -289,29 +339,6 @@ func sortedRows(m map[string]int, total int) []TableRow {
 	return rows
 }
 
-func limitRowsWithOthers(rows []TableRow, maxRows int, total int) []TableRow {
-	if maxRows <= 0 || len(rows) <= maxRows {
-		return rows
-	}
-	othersCount := 0
-	for _, r := range rows[maxRows:] {
-		othersCount += r.Count
-	}
-	capped := make([]TableRow, maxRows, maxRows+1)
-	copy(capped, rows[:maxRows])
-	if othersCount > 0 {
-		var pct float64
-		if total > 0 {
-			pct = (float64(othersCount) / float64(total)) * 100.0
-		}
-		capped = append(capped, TableRow{
-			Key:     "others",
-			Count:   othersCount,
-			Percent: pct,
-		})
-	}
-	return capped
-}
 
 func tokenizeVersion(v string) []string {
 	v = strings.TrimSpace(v)
@@ -475,11 +502,31 @@ type HTMLActiveFilterChip struct {
 }
 
 type HTMLTableCard struct {
-	ID      string
-	Title   string
-	ColName string
-	Aliases []string
-	Rows    []TableRow
+	ID            string
+	ExpandID      string
+	Title         string
+	ColName       string
+	Aliases       []string
+	Rows          []TableRow
+	OtherRow      *TableRow
+	ExtraRows     []TableRow
+	HiddenCount   int
+	TotalDistinct int
+}
+
+func buildExpandableTableCard(id, expandID, title, colName string, rows []TableRow, maxTotalRows, totalEvents int) HTMLTableCard {
+	visible, other, extra := splitRowsWithOther(rows, maxTotalRows, totalEvents)
+	return HTMLTableCard{
+		ID:            id,
+		ExpandID:      expandID,
+		Title:         title,
+		ColName:       colName,
+		Rows:          visible,
+		OtherRow:      other,
+		ExtraRows:     extra,
+		HiddenCount:   len(extra),
+		TotalDistinct: len(rows),
+	}
 }
 
 type HTMLArchItem struct {
@@ -1322,9 +1369,13 @@ func renderHTMLSummary(s CensusSummary) string {
 
 	archItems := buildArchItems(s.ByArch, s.TotalEvents, curFilter)
 
+	countryRows := withRowFilters(sortedRows(s.ByCountry, s.TotalEvents), curFilter, "country")
+	distroRows := withRowFilters(sortedRows(s.ByDistro, s.TotalEvents), curFilter, "distro")
+	cdLimit := equalizedCountryDistroLimit(len(countryRows), len(distroRows), curFilter)
+
 	tables := []HTMLTableCard{
-		{ID: "country", Title: "Country", ColName: "Country", Rows: limitRowsWithOthers(withRowFilters(sortedRows(s.ByCountry, s.TotalEvents), curFilter, "country"), maxCountryDistroRows, s.TotalEvents)},
-		{ID: "distro", Title: "Distro", ColName: "Distro", Rows: limitRowsWithOthers(withRowFilters(sortedRows(s.ByDistro, s.TotalEvents), curFilter, "distro"), maxCountryDistroRows, s.TotalEvents)},
+		buildExpandableTableCard("country", "country-all", "Country", "Country", countryRows, cdLimit, s.TotalEvents),
+		buildExpandableTableCard("distro", "distro-all", "Distro", "Distro", distroRows, cdLimit, s.TotalEvents),
 		{ID: "desktop", Title: "Desktop", ColName: "Desktop", Rows: withRowFilters(sortedRows(s.ByDesktop, s.TotalEvents), curFilter, "desktop")},
 		{ID: "display-server", Title: "Display Server", ColName: "Display Server", Aliases: []string{"display_server"}, Rows: withRowFilters(sortedRows(s.ByDisplayServer, s.TotalEvents), curFilter, "display_server")},
 		{ID: "init-system", Title: "Init System", ColName: "Init", Aliases: []string{"init"}, Rows: withRowFilters(sortedRows(s.ByInit, s.TotalEvents), curFilter, "init")},
