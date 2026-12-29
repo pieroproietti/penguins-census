@@ -265,7 +265,7 @@ func buildSocialLinks(socials map[string]string, contact string) []SocialLink {
 	return links
 }
 
-const maxCountryDistroTableRows = 100
+const maxCountryDistroTableRows = 50
 
 func equalizedCountryDistroLimit(nCountry, nDistro int, curFilter CensusFilter) int {
 	if curFilter.Country != "" || curFilter.Distro != "" || nCountry <= 1 || nDistro <= 1 {

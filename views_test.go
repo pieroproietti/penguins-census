@@ -888,30 +888,30 @@ func TestTopRemastersTrophies(t *testing.T) {
 	}
 }
 
-func TestCountryAndDistroEqualizedMax100WithOtherExpand(t *testing.T) {
-	// Scenario A: 94 countries and 105 distros -> target length = min(100, 94, 105) = 94.
-	// Country shows all 94 rows (no "other" button).
-	// Distro shows top 93 rows + 1 "other" button row (total 94 default visible rows) + 12 hidden extra-rows inside #distro-all.
-	byCountry := make(map[string]int, 102)
-	for i := 1; i <= 94; i++ {
+func TestCountryAndDistroEqualizedMax50WithOtherExpand(t *testing.T) {
+	// Scenario A: 44 countries and 55 distros -> target length = min(50, 44, 55) = 44.
+	// Country shows all 44 rows (no "other" button).
+	// Distro shows top 43 rows + 1 "other" button row (total 44 default visible rows) + 12 hidden extra-rows inside #distro-all.
+	byCountry := make(map[string]int, 52)
+	for i := 1; i <= 44; i++ {
 		code := fmt.Sprintf("C%02d", i)
 		byCountry[code] = 300 - i
 	}
 
-	byDistro := make(map[string]int, 105)
+	byDistro := make(map[string]int, 55)
 	totalDistro := 0
-	expectedDistroOtherAt94 := 0
-	expectedDistroOtherAt100 := 0
-	for i := 1; i <= 105; i++ {
+	expectedDistroOtherAt44 := 0
+	expectedDistroOtherAt50 := 0
+	for i := 1; i <= 55; i++ {
 		id := fmt.Sprintf("distro-%03d", i)
 		cnt := 300 - i
 		byDistro[id] = cnt
 		totalDistro += cnt
-		if i > 93 {
-			expectedDistroOtherAt94 += cnt
+		if i > 43 {
+			expectedDistroOtherAt44 += cnt
 		}
-		if i > 99 {
-			expectedDistroOtherAt100 += cnt
+		if i > 49 {
+			expectedDistroOtherAt50 += cnt
 		}
 	}
 
@@ -922,108 +922,108 @@ func TestCountryAndDistroEqualizedMax100WithOtherExpand(t *testing.T) {
 		ByDistro:       byDistro,
 	}
 
-	html94 := renderHTMLSummary(sum)
-	cStart := strings.Index(html94, `id="country"`)
-	dStart := strings.Index(html94, `id="distro"`)
-	deskStart := strings.Index(html94, `id="desktop"`)
+	html44 := renderHTMLSummary(sum)
+	cStart := strings.Index(html44, `id="country"`)
+	dStart := strings.Index(html44, `id="distro"`)
+	deskStart := strings.Index(html44, `id="desktop"`)
 	if cStart == -1 || dStart == -1 || deskStart == -1 {
 		t.Fatalf("missing expected table panels in HTML output")
 	}
-	countryPanel94 := html94[cStart:dStart]
-	distroPanel94 := html94[dStart:deskStart]
+	countryPanel44 := html44[cStart:dStart]
+	distroPanel44 := html44[dStart:deskStart]
 
-	if !strings.Contains(countryPanel94, `id="country-all"`) {
+	if !strings.Contains(countryPanel44, `id="country-all"`) {
 		t.Errorf("expected #country-all target wrapper in #country panel")
 	}
-	if !strings.Contains(countryPanel94, ">C94<") {
-		t.Errorf("expected 94th country C94 to be visible in #country panel")
+	if !strings.Contains(countryPanel44, ">C44<") {
+		t.Errorf("expected 44th country C44 to be visible in #country panel")
 	}
-	if strings.Contains(countryPanel94, `class="other-btn"`) {
-		t.Errorf("expected no 'other' button in #country when all 94 countries fit")
+	if strings.Contains(countryPanel44, `class="other-btn"`) {
+		t.Errorf("expected no 'other' button in #country when all 44 countries fit")
 	}
 
-	if !strings.Contains(distroPanel94, `id="distro-all"`) {
+	if !strings.Contains(distroPanel44, `id="distro-all"`) {
 		t.Errorf("expected #distro-all target wrapper in #distro panel")
 	}
-	if !strings.Contains(distroPanel94, `href="#distro-all" class="other-btn"`) || !strings.Contains(distroPanel94, `>other</a>`) {
-		t.Errorf("expected 'other' button linking to #distro-all in #distro panel, got:\n%s", distroPanel94)
+	if !strings.Contains(distroPanel44, `href="#distro-all" class="other-btn"`) || !strings.Contains(distroPanel44, `>other</a>`) {
+		t.Errorf("expected 'other' button linking to #distro-all in #distro panel, got:\n%s", distroPanel44)
 	}
-	if strings.Contains(distroPanel94, `distro=other`) {
+	if strings.Contains(distroPanel44, `distro=other`) {
 		t.Errorf("expected 'other' row not to render a filter URL")
 	}
-	if !strings.Contains(distroPanel94, fmt.Sprintf(`<td class="num">%d</td>`, expectedDistroOtherAt94)) {
-		t.Errorf("expected 'other' row count %d in #distro panel at limit 94", expectedDistroOtherAt94)
+	if !strings.Contains(distroPanel44, fmt.Sprintf(`<td class="num">%d</td>`, expectedDistroOtherAt44)) {
+		t.Errorf("expected 'other' row count %d in #distro panel at limit 44", expectedDistroOtherAt44)
 	}
-	// Verify default visible rows in both tables match (94 rows each):
-	// Country: 94 regular <tr> in tbody (95 total <tr> including thead).
-	// Distro: 93 regular <tr> + 1 other-summary-row = 94 default visible rows, plus 12 extra-row and 1 collapse-footer-row.
-	if got := strings.Count(countryPanel94, "<tr>"); got != 1+94 {
-		t.Errorf("expected 95 plain <tr> (1 thead + 94 rows) in #country, got %d", got)
+	// Verify default visible rows in both tables match (44 rows each):
+	// Country: 44 regular <tr> in tbody (45 total <tr> including thead).
+	// Distro: 43 regular <tr> + 1 other-summary-row = 44 default visible rows, plus 12 extra-row and 1 collapse-footer-row.
+	if got := strings.Count(countryPanel44, "<tr>"); got != 1+44 {
+		t.Errorf("expected 45 plain <tr> (1 thead + 44 rows) in #country, got %d", got)
 	}
-	if got := strings.Count(distroPanel94, "<tr>"); got != 1+93 {
-		t.Errorf("expected 94 plain <tr> (1 thead + 93 visible rows) in #distro, got %d", got)
+	if got := strings.Count(distroPanel44, "<tr>"); got != 1+43 {
+		t.Errorf("expected 44 plain <tr> (1 thead + 43 visible rows) in #distro, got %d", got)
 	}
-	if got := strings.Count(distroPanel94, `<tr class="other-summary-row">`); got != 1 {
+	if got := strings.Count(distroPanel44, `<tr class="other-summary-row">`); got != 1 {
 		t.Errorf("expected 1 other-summary-row in #distro, got %d", got)
 	}
-	if got := strings.Count(distroPanel94, `<tr class="extra-row">`); got != 12 {
+	if got := strings.Count(distroPanel44, `<tr class="extra-row">`); got != 12 {
 		t.Errorf("expected 12 hidden extra-row items in #distro-all for CSS :target expansion, got %d", got)
 	}
-	// Verify hidden extra rows (94..105) are still present in the DOM inside extra-row so #distro-all reveals them
-	for i := 94; i <= 105; i++ {
+	// Verify hidden extra rows (44..55) are still present in the DOM inside extra-row so #distro-all reveals them
+	for i := 44; i <= 55; i++ {
 		wantLink := fmt.Sprintf(`>distro-%03d</a>`, i)
-		if !strings.Contains(distroPanel94, wantLink) {
+		if !strings.Contains(distroPanel44, wantLink) {
 			t.Errorf("expected expandable #distro-all DOM to contain %s", wantLink)
 		}
 	}
 
-	// Scenario B: Exactly 100 countries and 105 distros -> target length = min(100, 100, 105) = 100.
-	// Country shows all 100 rows (no "other"); Distro shows top 99 + 1 "other" = 100 rows.
-	for i := 95; i <= 100; i++ {
-		byCountry[fmt.Sprintf("C%03d", i)] = 300 - i
+	// Scenario B: Exactly 50 countries and 55 distros -> target length = min(50, 50, 55) = 50.
+	// Country shows all 50 rows (no "other"); Distro shows top 49 + 1 "other" = 50 rows.
+	for i := 45; i <= 50; i++ {
+		byCountry[fmt.Sprintf("C%02d", i)] = 300 - i
 	}
-	html100 := renderHTMLSummary(sum)
-	cStart100 := strings.Index(html100, `id="country"`)
-	dStart100 := strings.Index(html100, `id="distro"`)
-	deskStart100 := strings.Index(html100, `id="desktop"`)
-	countryPanel100 := html100[cStart100:dStart100]
-	distroPanel100 := html100[dStart100:deskStart100]
+	html50 := renderHTMLSummary(sum)
+	cStart50 := strings.Index(html50, `id="country"`)
+	dStart50 := strings.Index(html50, `id="distro"`)
+	deskStart50 := strings.Index(html50, `id="desktop"`)
+	countryPanel50 := html50[cStart50:dStart50]
+	distroPanel50 := html50[dStart50:deskStart50]
 
-	if !strings.Contains(countryPanel100, ">C100<") || strings.Contains(countryPanel100, `class="other-btn"`) {
-		t.Errorf("expected all 100 countries without 'other' button when count == 100")
+	if !strings.Contains(countryPanel50, ">C50<") || strings.Contains(countryPanel50, `class="other-btn"`) {
+		t.Errorf("expected all 50 countries without 'other' button when count == 50")
 	}
-	if got := strings.Count(distroPanel100, "<tr>"); got != 1+99 {
-		t.Errorf("expected 100 plain <tr> (1 thead + 99 visible rows) in #distro at limit 100, got %d", got)
+	if got := strings.Count(distroPanel50, "<tr>"); got != 1+49 {
+		t.Errorf("expected 50 plain <tr> (1 thead + 49 visible rows) in #distro at limit 50, got %d", got)
 	}
-	if !strings.Contains(distroPanel100, fmt.Sprintf(`<td class="num">%d</td>`, expectedDistroOtherAt100)) {
-		t.Errorf("expected 'other' count %d in #distro at limit 100", expectedDistroOtherAt100)
+	if !strings.Contains(distroPanel50, fmt.Sprintf(`<td class="num">%d</td>`, expectedDistroOtherAt50)) {
+		t.Errorf("expected 'other' count %d in #distro at limit 50", expectedDistroOtherAt50)
 	}
 
-	// Scenario C: Both exceed 100 (102 countries, 105 distros) -> both show 99 + 1 "other" = 100 rows.
-	byCountry["X101"] = 2
-	byCountry["X102"] = 1
+	// Scenario C: Both exceed 50 (52 countries, 55 distros) -> both show 49 + 1 "other" = 50 rows.
+	byCountry["X51"] = 2
+	byCountry["X52"] = 1
 	htmlBoth := renderHTMLSummary(sum)
 	cStart2 := strings.Index(htmlBoth, `id="country"`)
 	dStart2 := strings.Index(htmlBoth, `id="distro"`)
 	countryPanel2 := htmlBoth[cStart2:dStart2]
 	if !strings.Contains(countryPanel2, `href="#country-all" class="other-btn"`) {
-		t.Errorf("expected 'other' button linking to #country-all when > 100 countries")
+		t.Errorf("expected 'other' button linking to #country-all when > 50 countries")
 	}
-	if got := strings.Count(countryPanel2, "<tr>"); got != 1+99 {
-		t.Errorf("expected 99 visible country rows + 1 other row when > 100 countries, got %d plain <tr>", got)
+	if got := strings.Count(countryPanel2, "<tr>"); got != 1+49 {
+		t.Errorf("expected 49 visible country rows + 1 other row when > 50 countries, got %d plain <tr>", got)
 	}
 	if got := strings.Count(countryPanel2, `<tr class="extra-row">`); got != 3 {
-		t.Errorf("expected 3 extra-row countries (100th..102nd) inside #country-all, got %d", got)
+		t.Errorf("expected 3 extra-row countries (50th..52nd) inside #country-all, got %d", got)
 	}
-	// The 100th..102nd countries (C100=200, X101=2, X102=1 -> sum 203) are summed in other
-	if !strings.Contains(countryPanel2, `<td class="num">203</td>`) {
-		t.Errorf("expected 'other' count of 203 in #country panel, got:\n%s", countryPanel2)
+	// The 50th..52nd countries (C50=250, X51=2, X52=1 -> sum 253) are summed in other
+	if !strings.Contains(countryPanel2, `<td class="num">253</td>`) {
+		t.Errorf("expected 'other' count of 253 in #country panel, got:\n%s", countryPanel2)
 	}
 
-	// Verify plain text / Markdown output also caps Country and Distro to equalized max 100 with "other"
+	// Verify plain text / Markdown output also caps Country and Distro to equalized max 50 with "other"
 	txtOut := renderTextSummary(sum)
-	if strings.Contains(txtOut, "distro-100") || strings.Contains(txtOut, "X101") {
-		t.Errorf("expected text summary to fold >99 items into other, got:\n%s", txtOut)
+	if strings.Contains(txtOut, "distro-050") || strings.Contains(txtOut, "X51") {
+		t.Errorf("expected text summary to fold >49 items into other, got:\n%s", txtOut)
 	}
 	if strings.Count(txtOut, "| other") < 2 {
 		t.Errorf("expected 'other' row in both Country and Distro markdown tables, got:\n%s", txtOut)
