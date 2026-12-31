@@ -623,11 +623,15 @@ type HTMLTopRemasterItem struct {
 }
 
 type HTMLSummaryView struct {
-	CSS                template.CSS
-	LatestVersion      string
-	LatestDownloads    int
-	HasLatestDownloads bool
-	LatestReleaseURL   template.URL
+	CSS                  template.CSS
+	LatestVersion        string
+	LatestDownloads      int
+	HasLatestDownloads   bool
+	PackagesDownloads    int
+	HasPackagesDownloads bool
+	NakedDownloads       int
+	HasNakedDownloads    bool
+	LatestReleaseURL     template.URL
 	PackagesURL        template.URL
 	NakedURL           template.URL
 	ColibriURL         template.URL
@@ -1629,12 +1633,28 @@ func renderHTMLSummary(s CensusSummary) string {
 	}
 	hasLatestDownloads := s.HasLatestDownloads || latestDownloads > 0
 
+	packagesDownloads := s.PackagesDownloads
+	if packagesDownloads < 0 {
+		packagesDownloads = 0
+	}
+	hasPackagesDownloads := s.HasPackagesDownloads || packagesDownloads > 0
+
+	nakedDownloads := s.NakedDownloads
+	if nakedDownloads < 0 {
+		nakedDownloads = 0
+	}
+	hasNakedDownloads := s.HasNakedDownloads || nakedDownloads > 0
+
 	data := HTMLSummaryView{
-		CSS:                template.CSS(embeddedCSS),
-		LatestVersion:      latestVer,
-		LatestDownloads:    latestDownloads,
-		HasLatestDownloads: hasLatestDownloads,
-		LatestReleaseURL:   template.URL(defaultGitHubLatestReleasePageURL),
+		CSS:                  template.CSS(embeddedCSS),
+		LatestVersion:        latestVer,
+		LatestDownloads:      latestDownloads,
+		HasLatestDownloads:   hasLatestDownloads,
+		PackagesDownloads:    packagesDownloads,
+		HasPackagesDownloads: hasPackagesDownloads,
+		NakedDownloads:       nakedDownloads,
+		HasNakedDownloads:    hasNakedDownloads,
+		LatestReleaseURL:     template.URL(defaultGitHubLatestReleasePageURL),
 		PackagesURL:        template.URL(defaultPackagesMirrorURL),
 		NakedURL:           template.URL(defaultNakedISOsURL),
 		ColibriURL:         template.URL(defaultColibriISOsURL),

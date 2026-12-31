@@ -56,6 +56,7 @@ type CensusServer struct {
 	githubAuth     *GitHubAuthConfig
 	gravatarClient *GravatarClient
 	releaseClient  *ReleaseClient
+	basketTracker  *BasketTracker
 
 	records      []indexedCensusRecord
 	lastModified time.Time
@@ -71,13 +72,23 @@ type CensusServer struct {
 
 func NewCensusServer(dataPath, mmdbPath string) *CensusServer {
 	commDir := ""
+	baseDir := ""
 	if dataPath != "" {
 		fi, err := os.Stat(dataPath)
 		if err == nil && fi.IsDir() {
-			commDir = filepath.Join(dataPath, "community")
+			baseDir = dataPath
 		} else {
-			commDir = filepath.Join(filepath.Dir(dataPath), "community")
+			baseDir = filepath.Dir(dataPath)
 		}
+		commDir = filepath.Join(baseDir, "community")
+	}
+	var basketTracker *BasketTracker
+	if baseDir != "" {
+		basketTracker = NewBasketTracker(
+			filepath.Join(baseDir, "downloads.json"),
+			filepath.Join(baseDir, "basket.log"),
+			"",
+		)
 	}
 	var ghAuth *GitHubAuthConfig
 	ghClientID := strings.TrimSpace(os.Getenv("GITHUB_CLIENT_ID"))
@@ -98,6 +109,7 @@ func NewCensusServer(dataPath, mmdbPath string) *CensusServer {
 		githubAuth:     ghAuth,
 		gravatarClient: NewGravatarClient(6 * time.Hour),
 		releaseClient:  defaultReleaseClient,
+		basketTracker:  basketTracker,
 		queryCache:     make(map[string]cachedResponse),
 		queryCacheTTL:  defaultQueryCacheTTL,
 		cacheVersion:   1,
@@ -221,6 +233,67 @@ func (s *CensusServer) SetCachedLatestVersion(version string) {
 	s.releaseClient.SetCached(version)
 	s.mu.Unlock()
 	s.invalidateQueryCache()
+}
+
+func (s *CensusServer) ensureBasketTrackerLocked() {
+	if s.basketTracker != nil {
+		return
+	}
+	baseDir := filepath.Dir(s.getCommunityDir())
+	if baseDir != "" && baseDir != "." {
+		s.basketTracker = NewBasketTracker(
+			filepath.Join(baseDir, "downloads.json"),
+			filepath.Join(baseDir, "basket.log"),
+			"",
+		)
+	} else {
+		s.basketTracker = NewBasketTracker("", "", "")
+	}
+}
+
+func (s *CensusServer) SetBasketDir(dir string) {
+	s.mu.Lock()
+	s.ensureBasketTrackerLocked()
+	s.basketTracker.SetBasketDir(dir)
+	s.mu.Unlock()
+	s.invalidateQueryCache()
+}
+
+func (s *CensusServer) SetBasketLogPath(logPath string) {
+	s.mu.Lock()
+	s.ensureBasketTrackerLocked()
+	s.basketTracker.SetLogPath(logPath)
+	s.mu.Unlock()
+	s.invalidateQueryCache()
+}
+
+func (s *CensusServer) SetBasketScanTTL(ttl time.Duration) {
+	s.mu.Lock()
+	s.ensureBasketTrackerLocked()
+	s.basketTracker.SetScanTTL(ttl)
+	s.mu.Unlock()
+	s.invalidateQueryCache()
+}
+
+func (s *CensusServer) ImportApacheLogs(logPaths []string) (BasketImportReport, error) {
+	s.mu.Lock()
+	s.ensureBasketTrackerLocked()
+	bt := s.basketTracker
+	s.mu.Unlock()
+
+	rep, err := bt.ImportApacheLogs(logPaths)
+	s.invalidateQueryCache()
+	return rep, err
+}
+
+func (s *CensusServer) BasketStats(latestVersion string) BasketStats {
+	s.mu.RLock()
+	bt := s.basketTracker
+	s.mu.RUnlock()
+	if bt == nil {
+		return BasketStats{}
+	}
+	return bt.Stats(latestVersion)
 }
 
 func (s *CensusServer) SetCommunityDir(dir string) {
@@ -1079,6 +1152,7 @@ func (s *CensusServer) handleGet(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	gClient := s.gravatarClient
 	rClient := s.releaseClient
+	bTracker := s.basketTracker
 	s.mu.RUnlock()
 
 	summary := summarizeIndexedRecordsAt(records, profiles, gClient, filter, now.UTC())
@@ -1088,6 +1162,21 @@ func (s *CensusServer) handleGet(w http.ResponseWriter, r *http.Request) {
 			summary.LatestVersion = info.Version
 			summary.LatestDownloads = info.Downloads
 			summary.HasLatestDownloads = info.HasDownloads
+		}
+	}
+
+	if bTracker != nil {
+		effectiveVer := summary.LatestVersion
+		if effectiveVer == "" {
+			effectiveVer = latestReleaseFromVersions(summary.ByVersion)
+		}
+		bStats := bTracker.Stats(effectiveVer)
+		summary.PackagesDownloads = bStats.PackagesDownloads
+		summary.HasPackagesDownloads = bStats.HasPackagesDownloads
+		summary.NakedDownloads = bStats.NakedDownloads
+		summary.HasNakedDownloads = bStats.HasNakedDownloads
+		if summary.LatestVersion == "" && bStats.PackagesVersion != "" {
+			summary.LatestVersion = bStats.PackagesVersion
 		}
 	}
 

@@ -81,7 +81,7 @@ h1 {
   transition: all 0.2s;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1060px) {
   header {
     flex-wrap: wrap;
   }

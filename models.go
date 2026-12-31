@@ -201,11 +201,15 @@ func (f CensusFilter) IsEmpty() bool {
 }
 
 type CensusSummary struct {
-	Filters            *CensusFilter        `json:"filters,omitempty"`
-	LatestVersion      string               `json:"latest_version,omitempty"`
-	LatestDownloads    int                  `json:"latest_downloads,omitempty"`
-	HasLatestDownloads bool                 `json:"-"`
-	TotalEvents       int                  `json:"total_events"`
+	Filters              *CensusFilter        `json:"filters,omitempty"`
+	LatestVersion        string               `json:"latest_version,omitempty"`
+	LatestDownloads      int                  `json:"latest_downloads,omitempty"`
+	HasLatestDownloads   bool                 `json:"-"`
+	PackagesDownloads    int                  `json:"packages_downloads,omitempty"`
+	HasPackagesDownloads bool                 `json:"-"`
+	NakedDownloads       int                  `json:"naked_downloads,omitempty"`
+	HasNakedDownloads    bool                 `json:"-"`
+	TotalEvents          int                  `json:"total_events"`
 	UniqueMachines    int                  `json:"unique_machines"`
 	TotalCountries    int                  `json:"total_countries"`
 	TotalDistros      int                  `json:"total_distros"`

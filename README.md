@@ -106,6 +106,23 @@ To reset all collected census counts to zero (truncating `/var/lib/penguins-cens
 sudo penguins-census -reset
 ```
 
+## Basket Download Counters (`Packages` & `Naked` ISOs)
+
+`penguins-census` can also display privacy-respecting download counters for `/basket/packages/` (latest-release standalone installer executables such as `eggs-setup-<version>-<arch>` that install `eggs`, `chef`, and `wizard`, as well as versioned package archives) and `/basket/isos/naked/` (currently existing `.iso` images on disk under `/var/www/html/basket/isos/naked/`).
+
+Add an IP-free `CustomLog` to your Apache VirtualHost:
+
+```apache
+SetEnvIf Request_URI "^/basket/(packages|isos/naked)/" basket_dl
+CustomLog /var/lib/penguins-census/basket.log "%{%Y-%m-%dT%H:%M:%SZ}t %m %>s %B \"%{Range}i\" \"%U\" \"%{User-Agent}i\"" env=basket_dl
+```
+
+To backfill historical downloads from existing Apache access logs (plain text or `.gz`, ignoring client IPs):
+
+```bash
+sudo penguins-census -import-log /var/log/apache2/penguins-eggs_access.log*
+```
+
 ## License
 
 MIT — Copyright (c) 2026 Piero Proietti
