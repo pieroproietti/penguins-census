@@ -34,7 +34,32 @@ const (
 	minBasketDownloadSize    = 4096 // 4 KiB minimum payload to ignore 0-byte or 1-byte Range probes
 	defaultBasketScanTTL     = 15 * time.Second
 	currentBasketStateSchema = 2
+	packageFamilyEggs        = "eggs"
 )
+
+var knownPackagePlatformTokens = map[string]bool{
+	"linux":       true,
+	"darwin":      true,
+	"windows":     true,
+	"freebsd":     true,
+	"amd64":       true,
+	"x86_64":      true,
+	"x64":         true,
+	"arm64":       true,
+	"aarch64":     true,
+	"riscv64":     true,
+	"loong64":     true,
+	"loongarch64": true,
+	"i386":        true,
+	"i686":        true,
+	"386":         true,
+	"armhf":       true,
+	"armv7":       true,
+	"ppc64le":     true,
+	"s390x":       true,
+	"any":         true,
+	"all":         true,
+}
 
 type basketAssetKind int
 
@@ -233,6 +258,44 @@ func isPackageFilename(filename string) bool {
 func isISOFilename(filename string) bool {
 	lower := strings.ToLower(filename)
 	return strings.HasSuffix(lower, ".iso") && len(filename) > 4
+}
+
+// packageFamilyKey normalizes a package path into its product family key so unrelated
+// binaries in /basket/packages/ (such as lab-setup-amd64-26.12.31) do not override
+// the target version of penguins-eggs / eggs-setup packages.
+func packageFamilyKey(filename string) string {
+	normPath := strings.TrimSpace(strings.ReplaceAll(filename, "\\", "/"))
+	baseName := path.Base(normPath)
+	stem, _, ok := extractPackageStem(baseName)
+	if !ok {
+		return ""
+	}
+	lowerStem := strings.ToLower(stem)
+	if lowerStem == "eggs" ||
+		strings.HasPrefix(lowerStem, "penguins-eggs") ||
+		strings.HasPrefix(lowerStem, "eggs-") ||
+		strings.HasPrefix(lowerStem, "eggs_") {
+		return packageFamilyEggs
+	}
+
+	prefix := lowerStem
+	if idx := packageStemVersionPattern.FindStringSubmatchIndex(lowerStem); idx != nil && idx[0] > 0 {
+		prefix = lowerStem[:idx[0]]
+	}
+	rawParts := strings.FieldsFunc(prefix, func(r rune) bool {
+		return r == '-' || r == '_'
+	})
+	for len(rawParts) > 1 && knownPackagePlatformTokens[rawParts[len(rawParts)-1]] {
+		rawParts = rawParts[:len(rawParts)-1]
+	}
+	if len(rawParts) == 0 {
+		return ""
+	}
+	fam := strings.Join(rawParts, "-")
+	if fam == "eggs" || fam == "penguins-eggs" || strings.HasPrefix(fam, "eggs-") {
+		return packageFamilyEggs
+	}
+	return fam
 }
 
 func parsePackageFilenameVersion(filename string) parsedPackageVersion {
@@ -496,18 +559,24 @@ type BasketImportReport struct {
 	SkippedOverlap   int
 }
 
-type diskBasketSnapshot struct {
-	scannedAt        time.Time
-	packagesDirFound bool
-	nakedDirFound    bool
-	highestPkgTarget parsedPackageVersion
-	diskPkgVersions  []parsedPackageVersion
-	resolvedPkgByRel map[string]parsedPackageVersion
-	existingNakedISO map[string]bool
+type resolvedDiskPackage struct {
+	Family  string
+	Version parsedPackageVersion
 }
 
-func (s diskBasketSnapshot) hasMatchingDiskPkg(target parsedPackageVersion) bool {
-	for _, pv := range s.diskPkgVersions {
+type diskBasketSnapshot struct {
+	scannedAt          time.Time
+	packagesDirFound   bool
+	nakedDirFound      bool
+	highestPkgByFamily map[string]parsedPackageVersion
+	diskPkgsByFamily   map[string][]parsedPackageVersion
+	resolvedPkgByRel   map[string]resolvedDiskPackage
+	existingPkgRel     map[string]bool
+	existingNakedISO   map[string]bool
+}
+
+func (s diskBasketSnapshot) hasMatchingDiskPkg(family string, target parsedPackageVersion) bool {
+	for _, pv := range s.diskPkgsByFamily[family] {
 		if pv.MatchesTarget(target) {
 			return true
 		}
@@ -792,13 +861,25 @@ func (bt *BasketTracker) ingestExtensionlessPackagesRangeLocked(filePath string,
 	return changed
 }
 
-func (bt *BasketTracker) syncLogLocked() {
+// Sync ingests any newly appended lines from basket.log and reports whether
+// recorded download counters changed.
+func (bt *BasketTracker) Sync() bool {
+	bt.mu.Lock()
+	defer bt.mu.Unlock()
+
+	if !bt.stateLoaded {
+		_ = bt.loadStateLocked()
+	}
+	return bt.syncLogLocked()
+}
+
+func (bt *BasketTracker) syncLogLocked() bool {
 	if bt.logPath == "" {
-		return
+		return false
 	}
 	fi, err := os.Stat(bt.logPath)
 	if err != nil {
-		return
+		return false
 	}
 
 	ino := fileInode(fi)
@@ -807,7 +888,7 @@ func (bt *BasketTracker) syncLogLocked() {
 	// Fast path: unchanged file inode & byte size (when no v1->v2 backfill is pending)
 	if !bt.pendingV2LogBackfill && bt.hasLogStat && bt.lastLogIno == ino && bt.lastLogSize == size &&
 		bt.state.LogCursor.Path == bt.logPath && bt.state.LogCursor.Inode == ino && bt.state.LogCursor.Offset == size {
-		return
+		return false
 	}
 
 	cur := bt.state.LogCursor
@@ -817,6 +898,7 @@ func (bt *BasketTracker) syncLogLocked() {
 	}
 
 	stateDirty := false
+	countsChanged := false
 
 	if bt.pendingV2LogBackfill {
 		bt.pendingV2LogBackfill = false
@@ -826,10 +908,14 @@ func (bt *BasketTracker) syncLogLocked() {
 			if size < limit {
 				limit = size
 			}
-			bt.ingestExtensionlessPackagesRangeLocked(bt.logPath, limit)
+			if bt.ingestExtensionlessPackagesRangeLocked(bt.logPath, limit) {
+				countsChanged = true
+			}
 			rotatedPath := bt.logPath + ".1"
 			if rotInfo, rotErr := os.Stat(rotatedPath); rotErr == nil && fileInode(rotInfo) != ino {
-				bt.ingestExtensionlessPackagesRangeLocked(rotatedPath, rotInfo.Size())
+				if bt.ingestExtensionlessPackagesRangeLocked(rotatedPath, rotInfo.Size()) {
+					countsChanged = true
+				}
 			}
 		} else if cur.Inode != 0 && cur.Inode != ino && cur.Offset > 0 {
 			rotatedPath := bt.logPath + ".1"
@@ -838,7 +924,9 @@ func (bt *BasketTracker) syncLogLocked() {
 				if rotInfo.Size() < limit {
 					limit = rotInfo.Size()
 				}
-				bt.ingestExtensionlessPackagesRangeLocked(rotatedPath, limit)
+				if bt.ingestExtensionlessPackagesRangeLocked(rotatedPath, limit) {
+					countsChanged = true
+				}
 			}
 		}
 	}
@@ -851,6 +939,7 @@ func (bt *BasketTracker) syncLogLocked() {
 			if rotInfo, rotErr := os.Stat(rotatedPath); rotErr == nil && fileInode(rotInfo) == cur.Inode && rotInfo.Size() > cur.Offset {
 				if _, changed, _ := bt.ingestFileRangeLocked(rotatedPath, cur.Offset); changed {
 					stateDirty = true
+					countsChanged = true
 				}
 			}
 		}
@@ -871,6 +960,7 @@ func (bt *BasketTracker) syncLogLocked() {
 		}
 		if changed {
 			stateDirty = true
+			countsChanged = true
 		}
 	}
 
@@ -882,6 +972,7 @@ func (bt *BasketTracker) syncLogLocked() {
 	if stateDirty {
 		_ = bt.saveStateLocked()
 	}
+	return countsChanged
 }
 
 // walkFollowSymlinks traverses rootDir while resolving symlinks to files and subdirectories
@@ -967,9 +1058,12 @@ func (bt *BasketTracker) refreshDiskSnapshotLocked(now time.Time) diskBasketSnap
 	}
 
 	snap := diskBasketSnapshot{
-		scannedAt:        now,
-		resolvedPkgByRel: make(map[string]parsedPackageVersion),
-		existingNakedISO: make(map[string]bool),
+		scannedAt:          now,
+		highestPkgByFamily: make(map[string]parsedPackageVersion),
+		diskPkgsByFamily:   make(map[string][]parsedPackageVersion),
+		resolvedPkgByRel:   make(map[string]resolvedDiskPackage),
+		existingPkgRel:     make(map[string]bool),
+		existingNakedISO:   make(map[string]bool),
 	}
 
 	pkgRoot := filepath.Join(bt.basketDir, "packages")
@@ -978,18 +1072,27 @@ func (bt *BasketTracker) refreshDiskSnapshotLocked(now time.Time) diskBasketSnap
 		if !isPackageFilename(base) {
 			return
 		}
+		snap.existingPkgRel[relSlash] = true
+		family := packageFamilyKey(relSlash)
 		pv := parsePackageFilenameVersion(relSlash)
 		if !pv.IsValid() {
 			// Resolve symlink target filename if an unversioned symlink points to a versioned binary
 			if realPath, err := filepath.EvalSymlinks(absPath); err == nil {
-				pv = parsePackageFilenameVersion(filepath.Base(realPath))
+				targetBase := filepath.Base(realPath)
+				pv = parsePackageFilenameVersion(targetBase)
+				if family == "" {
+					family = packageFamilyKey(targetBase)
+				}
 			}
 		}
-		if pv.IsValid() {
-			snap.resolvedPkgByRel[relSlash] = pv
-			snap.diskPkgVersions = append(snap.diskPkgVersions, pv)
-			if isNewerPackageTarget(pv, snap.highestPkgTarget) {
-				snap.highestPkgTarget = pv
+		if family != "" && pv.IsValid() {
+			snap.resolvedPkgByRel[relSlash] = resolvedDiskPackage{
+				Family:  family,
+				Version: pv,
+			}
+			snap.diskPkgsByFamily[family] = append(snap.diskPkgsByFamily[family], pv)
+			if isNewerPackageTarget(pv, snap.highestPkgByFamily[family]) {
+				snap.highestPkgByFamily[family] = pv
 			}
 		}
 	})
@@ -1005,24 +1108,29 @@ func (bt *BasketTracker) refreshDiskSnapshotLocked(now time.Time) diskBasketSnap
 	return snap
 }
 
-func resolvePackageVersion(relPath string, snap diskBasketSnapshot) parsedPackageVersion {
-	if pv := parsePackageFilenameVersion(relPath); pv.IsValid() {
-		return pv
-	}
+func resolvePackageFamilyAndVersion(relPath string, snap diskBasketSnapshot) (string, parsedPackageVersion) {
+	fam := packageFamilyKey(relPath)
+	pv := parsePackageFilenameVersion(relPath)
 	if snap.resolvedPkgByRel != nil {
-		if pv, ok := snap.resolvedPkgByRel[relPath]; ok {
-			return pv
+		if resolved, ok := snap.resolvedPkgByRel[relPath]; ok {
+			if fam == "" {
+				fam = resolved.Family
+			}
+			if !pv.IsValid() {
+				pv = resolved.Version
+			}
 		}
 	}
-	return parsedPackageVersion{}
+	return fam, pv
 }
 
-func (bt *BasketTracker) hasMatchingRecordedPkgLocked(target parsedPackageVersion, snap diskBasketSnapshot) bool {
+func (bt *BasketTracker) hasMatchingRecordedPkgLocked(family string, target parsedPackageVersion, snap diskBasketSnapshot) bool {
 	for relPath, count := range bt.state.Packages {
 		if count <= 0 {
 			continue
 		}
-		if resolvePackageVersion(relPath, snap).MatchesTarget(target) {
+		fam, pv := resolvePackageFamilyAndVersion(relPath, snap)
+		if fam == family && pv.MatchesTarget(target) {
 			return true
 		}
 	}
@@ -1041,41 +1149,55 @@ func (bt *BasketTracker) Stats(latestReleaseVersion string) BasketStats {
 	now := time.Now()
 	snap := bt.refreshDiskSnapshotLocked(now)
 
-	// 1. Determine target latest version for Packages / standalone installer executables
-	targetPkgVer := parseReleaseTagVersion(latestReleaseVersion)
-	if isNewerPackageTarget(snap.highestPkgTarget, targetPkgVer) {
-		targetPkgVer = snap.highestPkgTarget
-	} else if targetPkgVer.IsValid() && snap.packagesDirFound && snap.highestPkgTarget.IsValid() &&
-		snap.highestPkgTarget.Base == targetPkgVer.Base && !snap.hasMatchingDiskPkg(targetPkgVer) &&
-		!bt.hasMatchingRecordedPkgLocked(targetPkgVer, snap) {
-		targetPkgVer = snap.highestPkgTarget
+	// 1. Determine target latest version for penguins-eggs / eggs-setup packages,
+	// isolated from any companion tools in /basket/packages/ (e.g. lab-setup-*).
+	eggsHighestDisk := snap.highestPkgByFamily[packageFamilyEggs]
+	targetEggsVer := parseReleaseTagVersion(latestReleaseVersion)
+	if isNewerPackageTarget(eggsHighestDisk, targetEggsVer) {
+		targetEggsVer = eggsHighestDisk
+	} else if targetEggsVer.IsValid() && snap.packagesDirFound && eggsHighestDisk.IsValid() &&
+		eggsHighestDisk.Base == targetEggsVer.Base &&
+		!snap.hasMatchingDiskPkg(packageFamilyEggs, targetEggsVer) &&
+		!bt.hasMatchingRecordedPkgLocked(packageFamilyEggs, targetEggsVer, snap) {
+		targetEggsVer = eggsHighestDisk
 	}
-	if !targetPkgVer.IsValid() {
+	if !targetEggsVer.IsValid() {
 		for relPath := range bt.state.Packages {
-			pv := resolvePackageVersion(relPath, snap)
-			if isNewerPackageTarget(pv, targetPkgVer) {
-				targetPkgVer = pv
+			fam, pv := resolvePackageFamilyAndVersion(relPath, snap)
+			if fam == packageFamilyEggs && isNewerPackageTarget(pv, targetEggsVer) {
+				targetEggsVer = pv
 			}
 		}
 	}
 
 	var stats BasketStats
-	if targetPkgVer.IsValid() {
-		stats.PackagesVersion = targetPkgVer.TagString()
-		for relPath, count := range bt.state.Packages {
-			if count <= 0 {
-				continue
+	if targetEggsVer.IsValid() {
+		stats.PackagesVersion = targetEggsVer.TagString()
+	}
+
+	for relPath, count := range bt.state.Packages {
+		if count <= 0 {
+			continue
+		}
+		fam, pv := resolvePackageFamilyAndVersion(relPath, snap)
+		switch {
+		case fam == packageFamilyEggs:
+			if targetEggsVer.IsValid() && pv.MatchesTarget(targetEggsVer) {
+				stats.PackagesDownloads += count
 			}
-			pv := resolvePackageVersion(relPath, snap)
-			if pv.MatchesTarget(targetPkgVer) {
+		case fam != "" && snap.packagesDirFound:
+			if famTarget, ok := snap.highestPkgByFamily[fam]; ok && pv.IsValid() && pv.MatchesTarget(famTarget) {
+				stats.PackagesDownloads += count
+			} else if !pv.IsValid() && snap.existingPkgRel[relPath] {
 				stats.PackagesDownloads += count
 			}
 		}
-		if stats.PackagesDownloads > 0 {
-			stats.HasPackagesDownloads = true
-		} else if snap.packagesDirFound && snap.hasMatchingDiskPkg(targetPkgVer) {
-			stats.HasPackagesDownloads = true
-		}
+	}
+
+	if stats.PackagesDownloads > 0 {
+		stats.HasPackagesDownloads = true
+	} else if targetEggsVer.IsValid() && snap.packagesDirFound && snap.hasMatchingDiskPkg(packageFamilyEggs, targetEggsVer) {
+		stats.HasPackagesDownloads = true
 	}
 
 	// 2. Sum downloads only for Naked ISOs that currently exist on disk

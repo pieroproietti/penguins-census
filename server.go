@@ -1126,6 +1126,13 @@ func (s *CensusServer) handleGet(w http.ResponseWriter, r *http.Request) {
 	cacheKey := buildQueryCacheKey(filter, format)
 	now := time.Now()
 
+	s.mu.RLock()
+	bTracker := s.basketTracker
+	s.mu.RUnlock()
+	if bTracker != nil && bTracker.Sync() {
+		s.invalidateQueryCache()
+	}
+
 	if entry, ok := s.getCachedQueryResponse(cacheKey, now); ok {
 		writeCachedCensusResponse(w, r, entry)
 		return
@@ -1152,7 +1159,7 @@ func (s *CensusServer) handleGet(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	gClient := s.gravatarClient
 	rClient := s.releaseClient
-	bTracker := s.basketTracker
+	bTracker = s.basketTracker
 	s.mu.RUnlock()
 
 	summary := summarizeIndexedRecordsAt(records, profiles, gClient, filter, now.UTC())

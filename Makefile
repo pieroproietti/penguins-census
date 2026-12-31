@@ -1,5 +1,5 @@
 PACKAGE         := penguins-census
-DEFAULT_VERSION := 26.12.23-1
+DEFAULT_VERSION := 26.12.31-1
 GIT_TAG         := $(shell git describe --tags --abbrev=0 2>/dev/null)
 VERSION         ?= $(if $(GIT_TAG),$(shell printf '%s\n' "$(DEFAULT_VERSION)" "$(patsubst v%,%,$(GIT_TAG))-1" | sort -V | tail -n1),$(DEFAULT_VERSION))
 ARCH     ?= amd64

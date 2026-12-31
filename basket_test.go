@@ -472,3 +472,88 @@ func TestBasketV1StateMigrationBackfillsStandaloneExecutablesWithoutDuplicatingN
 		t.Fatalf("expected idempotent re-import (0 new), got %+v", repAgain)
 	}
 }
+
+func TestCompanionToolsDoNotOverrideEggsPackageVersionAndCacheInvalidatesOnDownload(t *testing.T) {
+	mockGH := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"tag_name":"v26.12.30","assets":[{"download_count":95}]}`))
+	}))
+	defer mockGH.Close()
+
+	tmpDir := t.TempDir()
+	basketRoot := filepath.Join(tmpDir, "basket")
+	pkgDir := filepath.Join(basketRoot, "packages")
+	nakedDir := filepath.Join(basketRoot, "isos", "naked")
+	if err := os.MkdirAll(pkgDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(nakedDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reproduce exact server layout: eggs-setup-26.12.30-* alongside newer lab-setup-amd64-26.12.31
+	for _, fn := range []string{
+		"eggs-setup-26.12.30-amd64",
+		"eggs-setup-26.12.30-arm64",
+		"eggs-setup-26.12.30-loong64",
+		"eggs-setup-26.12.30-riscv64",
+		"lab-setup-amd64-26.12.31",
+	} {
+		if err := os.WriteFile(filepath.Join(pkgDir, fn), []byte("elf-binary"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	basketLogPath := filepath.Join(tmpDir, "basket.log")
+	initialLog := strings.Join([]string{
+		`2026-12-31T12:42:32Z GET 200 19439800 "-" "/basket/packages/eggs-setup-26.12.30-amd64" "Mozilla/5.0"`,
+		`2026-12-31T13:31:02Z GET 200 18612408 "-" "/basket/packages/eggs-setup-26.12.30-arm64" "Mozilla/5.0"`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(basketLogPath, []byte(initialLog), 0640); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := NewCensusServer(filepath.Join(tmpDir, "census.jsonl"), "")
+	defer srv.Close()
+	srv.SetReleaseAPIURL(mockGH.URL)
+	srv.SetReleaseClient(mockGH.Client())
+	srv.SetBasketDir(basketRoot)
+	srv.SetBasketLogPath(basketLogPath)
+
+	// 1. Initial GET populates queryCache and counts both eggs-setup-26.12.30-* downloads despite lab-setup-amd64-26.12.31
+	req1 := httptest.NewRequest(http.MethodGet, "/api/census?format=json", nil)
+	w1 := httptest.NewRecorder()
+	srv.ServeHTTP(w1, req1)
+	if w1.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d", w1.Code)
+	}
+	var sum1 CensusSummary
+	if err := json.Unmarshal(w1.Body.Bytes(), &sum1); err != nil {
+		t.Fatal(err)
+	}
+	if sum1.PackagesDownloads != 2 || sum1.LatestVersion != "v26.12.30" {
+		t.Fatalf("expected packages_downloads=2 for v26.12.30, got packages=%d version=%q", sum1.PackagesDownloads, sum1.LatestVersion)
+	}
+
+	// 2. Appending new downloads to basket.log must immediately invalidate queryCache on the next GET
+	f, err := os.OpenFile(basketLogPath, os.O_APPEND|os.O_WRONLY, 0640)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString(
+		`2026-12-31T16:09:25Z GET 200 19439800 "-" "/basket/packages/eggs-setup-26.12.30-amd64" "curl/7.68.0"` + "\n" +
+			`2026-12-31T16:10:00Z GET 200 30261432 "-" "/basket/packages/lab-setup-amd64-26.12.31" "curl/7.68.0"` + "\n",
+	)
+	_ = f.Close()
+
+	req2 := httptest.NewRequest(http.MethodGet, "/api/census?format=json", nil)
+	w2 := httptest.NewRecorder()
+	srv.ServeHTTP(w2, req2)
+	var sum2 CensusSummary
+	if err := json.Unmarshal(w2.Body.Bytes(), &sum2); err != nil {
+		t.Fatal(err)
+	}
+	if sum2.PackagesDownloads != 4 {
+		t.Fatalf("expected immediate cache invalidation and packages_downloads=4 (3 eggs + 1 lab-setup), got %d", sum2.PackagesDownloads)
+	}
+}
