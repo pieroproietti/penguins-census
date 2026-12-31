@@ -105,6 +105,10 @@ func TestSummaryHeaderVersionButton(t *testing.T) {
 		`Latest Release`,
 		`<a class="btn" href="https://penguins-eggs.net/basket/packages/" target="_blank" rel="noopener noreferrer" title="Direct package downloads (no GitHub required)">`,
 		`</svg>Packages</a>`,
+		`<a class="btn" href="https://penguins-eggs.net/basket/isos/naked/" target="_blank" rel="noopener noreferrer" title="Direct Naked live ISO downloads (no GitHub required)">`,
+		`</svg>Naked</a>`,
+		`<a class="btn" href="https://sourceforge.net/projects/penguins-eggs/files/Isos/colibri/" target="_blank" rel="noopener noreferrer" title="Colibri live ISO downloads on SourceForge">`,
+		`</svg>Colibri</a>`,
 	} {
 		if !strings.Contains(emptyHeader, expected) {
 			t.Errorf("expected empty summary header to contain %q", expected)
@@ -113,8 +117,8 @@ func TestSummaryHeaderVersionButton(t *testing.T) {
 	if strings.Contains(emptyHeader, `class="btn-badge"`) {
 		t.Errorf("expected empty summary header not to display download badge")
 	}
-	if strings.Contains(emptyHTML, "sourceforge.net") {
-		t.Errorf("expected summary HTML not to contain SourceForge link")
+	if strings.Contains(emptyHTML, "files/latest/download") {
+		t.Errorf("expected summary HTML not to contain legacy SourceForge latest download link")
 	}
 
 	// 2. End-to-end GET /api/census?format=html and ?format=json with mock GitHub release endpoint
@@ -152,6 +156,10 @@ func TestSummaryHeaderVersionButton(t *testing.T) {
 		`>158</span>`,
 		`<a class="btn" href="https://penguins-eggs.net/basket/packages/" target="_blank" rel="noopener noreferrer" title="Direct package downloads (no GitHub required)">`,
 		`</svg>Packages</a>`,
+		`<a class="btn" href="https://penguins-eggs.net/basket/isos/naked/" target="_blank" rel="noopener noreferrer" title="Direct Naked live ISO downloads (no GitHub required)">`,
+		`</svg>Naked</a>`,
+		`<a class="btn" href="https://sourceforge.net/projects/penguins-eggs/files/Isos/colibri/" target="_blank" rel="noopener noreferrer" title="Colibri live ISO downloads on SourceForge">`,
+		`</svg>Colibri</a>`,
 	} {
 		if !strings.Contains(headerHTML, expected) {
 			t.Errorf("expected <header> to contain %q, got:\n%s", expected, headerHTML)
@@ -159,11 +167,13 @@ func TestSummaryHeaderVersionButton(t *testing.T) {
 	}
 	latestIdx := strings.Index(headerHTML, `href="https://github.com/pieroproietti/penguins-eggs/releases/latest"`)
 	packagesIdx := strings.Index(headerHTML, `href="https://penguins-eggs.net/basket/packages/"`)
-	if latestIdx == -1 || packagesIdx == -1 || packagesIdx <= latestIdx {
-		t.Errorf("expected Packages button (pos %d) to appear right next to Latest button (pos %d)", packagesIdx, latestIdx)
+	nakedIdx := strings.Index(headerHTML, `href="https://penguins-eggs.net/basket/isos/naked/"`)
+	colibriIdx := strings.Index(headerHTML, `href="https://sourceforge.net/projects/penguins-eggs/files/Isos/colibri/"`)
+	if latestIdx == -1 || packagesIdx == -1 || nakedIdx == -1 || colibriIdx == -1 || !(latestIdx < packagesIdx && packagesIdx < nakedIdx && nakedIdx < colibriIdx) {
+		t.Errorf("expected header buttons order Latest (%d) < Packages (%d) < Naked (%d) < Colibri (%d)", latestIdx, packagesIdx, nakedIdx, colibriIdx)
 	}
-	if strings.Contains(headerHTML, "sourceforge.net") {
-		t.Errorf("expected <header> not to contain SourceForge link, got:\n%s", headerHTML)
+	if strings.Contains(headerHTML, "files/latest/download") {
+		t.Errorf("expected <header> not to contain legacy SourceForge latest download link, got:\n%s", headerHTML)
 	}
 
 	// Verify JSON endpoint also includes latest_downloads

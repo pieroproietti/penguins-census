@@ -33,13 +33,17 @@ body {
 
 header {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: space-between;
   align-items: center;
   gap: 1rem;
   margin-bottom: 1.75rem;
   border-bottom: 1px solid var(--border);
   padding-bottom: 1rem;
+}
+
+header > div:first-child {
+  min-width: 0;
 }
 
 h1 {
@@ -49,31 +53,44 @@ h1 {
 
 .subtitle {
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   margin-top: 0.25rem;
 }
 
 .links {
   display: flex;
-  gap: 0.6rem;
-  flex-wrap: wrap;
+  gap: 0.45rem;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
 }
 
 .btn {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  min-height: 2.3rem;
+  min-height: 2.25rem;
   background: var(--panel);
   color: var(--text);
   border: 1px solid var(--border);
-  padding: 0.45rem 0.85rem;
+  padding: 0.42rem 0.72rem;
   border-radius: 6px;
   text-decoration: none;
-  font-size: 0.85rem;
+  font-size: 0.83rem;
   white-space: nowrap;
   cursor: pointer;
   transition: all 0.2s;
+}
+
+@media (max-width: 960px) {
+  header {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 560px) {
+  .links {
+    flex-wrap: wrap;
+  }
 }
 
 .btn svg {
