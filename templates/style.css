@@ -63,6 +63,7 @@ h1 {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+  min-height: 2.3rem;
   background: var(--panel);
   color: var(--text);
   border: 1px solid var(--border);
@@ -70,8 +71,13 @@ h1 {
   border-radius: 6px;
   text-decoration: none;
   font-size: 0.85rem;
+  white-space: nowrap;
   cursor: pointer;
   transition: all 0.2s;
+}
+
+.btn svg {
+  flex-shrink: 0;
 }
 
 .btn:hover {

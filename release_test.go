@@ -103,6 +103,8 @@ func TestSummaryHeaderVersionButton(t *testing.T) {
 	for _, expected := range []string{
 		`href="https://github.com/pieroproietti/penguins-eggs/releases/latest"`,
 		`Latest Release`,
+		`<a class="btn" href="https://penguins-eggs.net/basket/packages/" target="_blank" rel="noopener noreferrer" title="Direct package downloads (no GitHub required)">`,
+		`</svg>Packages</a>`,
 	} {
 		if !strings.Contains(emptyHeader, expected) {
 			t.Errorf("expected empty summary header to contain %q", expected)
@@ -148,10 +150,17 @@ func TestSummaryHeaderVersionButton(t *testing.T) {
 		`class="btn-badge"`,
 		`title="158 downloads on GitHub"`,
 		`>158</span>`,
+		`<a class="btn" href="https://penguins-eggs.net/basket/packages/" target="_blank" rel="noopener noreferrer" title="Direct package downloads (no GitHub required)">`,
+		`</svg>Packages</a>`,
 	} {
 		if !strings.Contains(headerHTML, expected) {
 			t.Errorf("expected <header> to contain %q, got:\n%s", expected, headerHTML)
 		}
+	}
+	latestIdx := strings.Index(headerHTML, `href="https://github.com/pieroproietti/penguins-eggs/releases/latest"`)
+	packagesIdx := strings.Index(headerHTML, `href="https://penguins-eggs.net/basket/packages/"`)
+	if latestIdx == -1 || packagesIdx == -1 || packagesIdx <= latestIdx {
+		t.Errorf("expected Packages button (pos %d) to appear right next to Latest button (pos %d)", packagesIdx, latestIdx)
 	}
 	if strings.Contains(headerHTML, "sourceforge.net") {
 		t.Errorf("expected <header> not to contain SourceForge link, got:\n%s", headerHTML)

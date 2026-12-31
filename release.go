@@ -21,6 +21,7 @@ import (
 const (
 	defaultGitHubReleaseAPIURL        = "https://api.github.com/repos/pieroproietti/penguins-eggs/releases/latest"
 	defaultGitHubLatestReleasePageURL = "https://github.com/pieroproietti/penguins-eggs/releases/latest"
+	defaultPackagesMirrorURL          = "https://penguins-eggs.net/basket/packages/"
 )
 
 var (

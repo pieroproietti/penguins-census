@@ -628,6 +628,7 @@ type HTMLSummaryView struct {
 	LatestDownloads    int
 	HasLatestDownloads bool
 	LatestReleaseURL   template.URL
+	PackagesURL        template.URL
 	TxtFormatURL       string
 	JSONFormatURL      string
 	ActiveFilters      []HTMLActiveFilterChip
@@ -1632,6 +1633,7 @@ func renderHTMLSummary(s CensusSummary) string {
 		LatestDownloads:    latestDownloads,
 		HasLatestDownloads: hasLatestDownloads,
 		LatestReleaseURL:   template.URL(defaultGitHubLatestReleasePageURL),
+		PackagesURL:        template.URL(defaultPackagesMirrorURL),
 		TxtFormatURL:       buildFilterQuery(curFilter, "txt"),
 		JSONFormatURL:      buildFilterQuery(curFilter, "json"),
 		ActiveFilters:      buildActiveFilterChips(curFilter),
