@@ -644,17 +644,21 @@ func TestWeeklyGrowthAndTopRemasters(t *testing.T) {
 	}
 }
 
-func TestDailyGrowthYesterdayAndToday(t *testing.T) {
+func TestDailyGrowthLastWeek(t *testing.T) {
+	// 2026-12-19 is a Saturday; 7 days prior (2026-12-12) is the previous Saturday (8 buckets total)
 	refNow := time.Date(2026, 12, 19, 16, 0, 0, 0, time.UTC)
 
 	raw := []CensusRecord{
-		// Earlier day (2026-12-10): uuid-old seen here first, should NOT count as new machine yesterday or today
+		// Older than 7 previous days (2026-12-10): outside daily window; uuid-old should NOT count as new machine later
 		{Timestamp: "2026-12-10T10:00:00Z", Country: "IT", UUID: "uuid-old", Action: "remaster", Distro: DistroInfo{ID: "debian"}},
-		// Yesterday (2026-12-18): 3 events (1 remaster on uuid-old, 1 remaster on uuid-y1, 1 sysinstall on uuid-y2) -> 2 new machines
+		// First bucket in 8-day window: previous Saturday (2026-12-12) -> 2 events, 1 new machine (uuid-sat0; uuid-old is old)
+		{Timestamp: "2026-12-12T11:00:00Z", Country: "IT", UUID: "uuid-old", Action: "remaster", Distro: DistroInfo{ID: "debian"}},
+		{Timestamp: "2026-12-12T15:00:00Z", Country: "FR", UUID: "uuid-sat0", Action: "sysinstall", Distro: DistroInfo{ID: "ubuntu"}},
+		// Friday (2026-12-18): 3 events (1 remaster on uuid-old, 1 remaster on uuid-y1, 1 sysinstall on uuid-y2) -> 2 new machines
 		{Timestamp: "2026-12-18T08:30:00Z", Country: "IT", UUID: "uuid-old", Action: "remaster", Distro: DistroInfo{ID: "debian"}},
 		{Timestamp: "2026-12-18T12:00:00Z", Country: "IT", UUID: "uuid-y1", Action: "remaster", Distro: DistroInfo{ID: "ubuntu"}},
 		{Timestamp: "2026-12-18T23:59:59Z", Country: "DE", UUID: "uuid-y2", ParentID: "uuid-y1", Action: "sysinstall", Distro: DistroInfo{ID: "ubuntu"}},
-		// Today (2026-12-19): 2 events (1 sysinstall on uuid-y1 seen yesterday, 1 sysinstall on uuid-t1 new today) -> 1 new machine
+		// Today / Saturday (2026-12-19): 2 events (1 sysinstall on uuid-y1 seen Friday, 1 sysinstall on uuid-t1 new today) -> 1 new machine
 		{Timestamp: "2026-12-19T00:05:00Z", Country: "IT", UUID: "uuid-y1", Action: "sysinstall", Distro: DistroInfo{ID: "ubuntu"}},
 		{Timestamp: "2026-12-19T14:20:00Z", Country: "IT", UUID: "uuid-t1", ParentID: "uuid-y1", Action: "sysinstall", Distro: DistroInfo{ID: "debian"}},
 	}
@@ -665,21 +669,33 @@ func TestDailyGrowthYesterdayAndToday(t *testing.T) {
 	}
 
 	sum := summarizeIndexedRecordsAt(indexed, nil, nil, CensusFilter{}, refNow)
-	if len(sum.DailyGrowth) != 2 {
-		t.Fatalf("expected 2 daily growth rows (Yesterday, Today), got %d", len(sum.DailyGrowth))
+	if len(sum.DailyGrowth) != 8 {
+		t.Fatalf("expected 8 daily growth buckets (7 previous days + today), got %d", len(sum.DailyGrowth))
 	}
 
-	y := sum.DailyGrowth[0]
-	if y.Label != "Yesterday" || y.Date != "2026-12-18" || y.Events != 3 || y.Remasters != 2 || y.Sysinstalls != 1 || y.NewMachines != 2 {
-		t.Errorf("unexpected Yesterday row: %+v", y)
+	wantWeekdays := []string{"Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
+	for i, wantLbl := range wantWeekdays {
+		if sum.DailyGrowth[i].Label != wantLbl {
+			t.Errorf("bucket %d: expected label %q, got %q", i, wantLbl, sum.DailyGrowth[i].Label)
+		}
 	}
 
-	td := sum.DailyGrowth[1]
-	if td.Label != "Today" || td.Date != "2026-12-19" || td.Events != 2 || td.Remasters != 0 || td.Sysinstalls != 2 || td.NewMachines != 1 {
-		t.Errorf("unexpected Today row: %+v", td)
+	d0 := sum.DailyGrowth[0]
+	if d0.Label != "Saturday" || d0.Date != "2026-12-12" || d0.Events != 2 || d0.Remasters != 1 || d0.Sysinstalls != 1 || d0.NewMachines != 1 {
+		t.Errorf("unexpected previous Saturday bucket (2026-12-12): %+v", d0)
 	}
 
-	// Verify HTML placement: #daily-growth appears right after #weekly-growth and before #top-remasters
+	y := sum.DailyGrowth[6]
+	if y.Label != "Friday" || y.Date != "2026-12-18" || y.Events != 3 || y.Remasters != 2 || y.Sysinstalls != 1 || y.NewMachines != 2 {
+		t.Errorf("unexpected Friday row: %+v", y)
+	}
+
+	td := sum.DailyGrowth[7]
+	if td.Label != "Saturday" || td.Date != "2026-12-19" || td.Events != 2 || td.Remasters != 0 || td.Sysinstalls != 2 || td.NewMachines != 1 {
+		t.Errorf("unexpected Saturday (today) row: %+v", td)
+	}
+
+	// Verify HTML placement: #daily-growth appears right after #weekly-growth and before #top-remasters, rendered as SVG chart
 	htmlOut := renderHTMLSummary(sum)
 	weeklyIdx := strings.Index(htmlOut, `id="weekly-growth"`)
 	dailyIdx := strings.Index(htmlOut, `id="daily-growth"`)
@@ -690,7 +706,22 @@ func TestDailyGrowthYesterdayAndToday(t *testing.T) {
 	if !(weeklyIdx < dailyIdx && dailyIdx < topRemIdx) {
 		t.Errorf("expected section order weekly-growth (%d) < daily-growth (%d) < top-remasters (%d)", weeklyIdx, dailyIdx, topRemIdx)
 	}
-	for _, want := range []string{"Yesterday (2026-12-18)", "Today (2026-12-19)", `id="yesterday"`, `id="today"`} {
+	dailyPanel := htmlOut[dailyIdx:topRemIdx]
+	if strings.Contains(dailyPanel, "<table>") {
+		t.Errorf("expected #daily-growth panel to render SVG chart instead of <table>")
+	}
+	for _, want := range []string{
+		`<svg xmlns="http://www.w3.org/2000/svg" class="daily-chart-svg"`,
+		"Saturday (2026-12-12)",
+		"Sunday",
+		"Monday",
+		"Friday (2026-12-18)",
+		"Saturday (2026-12-19)",
+		"Saturday*",
+		"*Saturday in progress (UTC)",
+		`id="yesterday"`,
+		`id="today"`,
+	} {
 		if !strings.Contains(htmlOut, want) {
 			t.Errorf("expected HTML output to contain %q", want)
 		}
@@ -704,7 +735,7 @@ func TestDailyGrowthYesterdayAndToday(t *testing.T) {
 	if !(txtWeeklyIdx != -1 && txtWeeklyIdx < txtDailyIdx && txtDailyIdx < txtTopRemIdx) {
 		t.Errorf("expected text section order Weekly (%d) < Daily (%d) < Most installed respin (%d)", txtWeeklyIdx, txtDailyIdx, txtTopRemIdx)
 	}
-	for _, want := range []string{"Yesterday (2026-12-18)", "Today (2026-12-19)"} {
+	for _, want := range []string{"Saturday (2026-12-12)", "Friday (2026-12-18)", "Saturday (2026-12-19)"} {
 		if !strings.Contains(txtOut, want) {
 			t.Errorf("expected text output to contain %q", want)
 		}

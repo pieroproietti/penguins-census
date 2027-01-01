@@ -757,6 +757,87 @@ func TestRenderWeeklyGrowthSVG(t *testing.T) {
 	}
 }
 
+func TestRenderDailyGrowthSVG(t *testing.T) {
+	if got := formatDayWeekdayLabel("2026-12-28", ""); got != "Monday" {
+		t.Errorf("expected Monday for 2026-12-28, got %q", got)
+	}
+	if got := formatDayWeekdayLabel("2027-01-01", ""); got != "Friday" {
+		t.Errorf("expected Friday for 2027-01-01, got %q", got)
+	}
+
+	var days []DailyTrendItem
+	start := time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC) // Friday .. Friday (8 days)
+	for i := 0; i < 8; i++ {
+		d := start.AddDate(0, 0, i)
+		days = append(days, DailyTrendItem{
+			Label:       d.Weekday().String(),
+			Date:        d.Format("2006-01-02"),
+			Events:      60 + i*10,
+			Remasters:   40 + i*6,
+			Sysinstalls: 20 + i*4,
+			NewMachines: 18 + i*2,
+		})
+	}
+
+	sum := CensusSummary{
+		TotalEvents:    630,
+		UniqueMachines: 168,
+		ByAction:       map[string]int{"remaster": 406, "sysinstall": 224},
+		WeeklyGrowth: []WeeklyTrendItem{
+			{WeekStart: "2026-12-28", WeekEnd: "2027-01-03", Events: 500, Remasters: 300, Sysinstalls: 200, NewMachines: 120},
+		},
+		DailyGrowth: days,
+	}
+
+	htmlOut := renderHTMLSummary(sum)
+	for _, want := range []string{
+		`id="daily-growth"`,
+		`>Daily</a>`,
+		`<svg xmlns="http://www.w3.org/2000/svg" class="daily-chart-svg"`,
+		`aria-label="Daily chart"`,
+		`Saturday`,
+		`Sunday`,
+		`Monday`,
+		`Tuesday`,
+		`Wednesday`,
+		`Thursday`,
+		`Friday*`,
+		`*Friday in progress (UTC)`,
+		`Thursday (2026-12-31)`,
+		`Friday (2027-01-01)`,
+	} {
+		if !strings.Contains(htmlOut, want) {
+			t.Errorf("expected HTML summary with DailyGrowth SVG to contain %q", want)
+		}
+	}
+
+	// Ensure #daily-growth renders an SVG chart instead of <table>
+	dgStart := strings.Index(htmlOut, `id="daily-growth"`)
+	if dgStart == -1 {
+		t.Fatalf("missing #daily-growth panel")
+	}
+	dgEnd := strings.Index(htmlOut[dgStart:], "</section>")
+	if dgEnd == -1 {
+		t.Fatalf("unclosed #daily-growth section")
+	}
+	dailyPanel := htmlOut[dgStart : dgStart+dgEnd]
+	if strings.Contains(dailyPanel, "<table>") {
+		t.Errorf("expected #daily-growth panel to render SVG chart instead of <table>")
+	}
+
+	// Validate generated DailyGrowth SVG is well-formed XML
+	svgRaw := string(renderDailyGrowthSVG(days, "2027-01-01"))
+	dec := xml.NewDecoder(strings.NewReader(svgRaw))
+	for {
+		if _, err := dec.Token(); err != nil {
+			if err == io.EOF {
+				break
+			}
+			t.Fatalf("generated DailyGrowth SVG is not valid XML: %v\nSVG:\n%s", err, svgRaw)
+		}
+	}
+}
+
 func TestRenderWorldMapSVG(t *testing.T) {
 	sum := CensusSummary{
 		TotalEvents:    100,

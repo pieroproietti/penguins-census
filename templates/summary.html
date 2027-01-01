@@ -268,32 +268,13 @@
   </section>
   {{end}}
 
-  {{if .DailyGrowth}}
+  {{if .DailyGrowthSVG}}
   <section class="panel" id="daily-growth">
     <span id="daily" class="anchor-alias"></span><span id="yesterday-today" class="anchor-alias"></span><span id="yesterday" class="anchor-alias"></span><span id="today" class="anchor-alias"></span>
     <h2><a href="#daily-growth" class="anchor-link">Daily</a></h2>
-    <table>
-      <thead>
-        <tr>
-          <th>Day</th>
-          <th class="num">Events</th>
-          <th class="num">Remasters</th>
-          <th class="num">Sysinstalls</th>
-          <th class="num">New Machines</th>
-        </tr>
-      </thead>
-      <tbody>
-        {{range .DailyGrowth}}
-        <tr>
-          <td>{{.DayLabel}}</td>
-          <td class="num">{{.Events}}</td>
-          <td class="num">{{.Remasters}}</td>
-          <td class="num">{{.Sysinstalls}}</td>
-          <td class="num">{{.NewMachines}}</td>
-        </tr>
-        {{end}}
-      </tbody>
-    </table>
+    <div class="daily-chart-wrap">
+      {{.DailyGrowthSVG}}
+    </div>
   </section>
   {{end}}
 

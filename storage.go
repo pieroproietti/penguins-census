@@ -1072,14 +1072,25 @@ func summarizeIndexedRecordsAt(records []indexedCensusRecord, activeProfiles []C
 	downstreamInstalls := make(map[string]int)
 	sysinstallByParent := make(map[string]*indexedCensusRecord)
 
+	const dailyGrowthPreviousDays = 7
+	const dailyGrowthDays = dailyGrowthPreviousDays + 1
+
 	refNow := now.UTC()
 	todayStart := time.Date(refNow.Year(), refNow.Month(), refNow.Day(), 0, 0, 0, 0, time.UTC)
-	yesterdayStart := todayStart.AddDate(0, 0, -1)
+	dailyWindowStart := todayStart.AddDate(0, 0, -dailyGrowthPreviousDays)
 	tomorrowStart := todayStart.AddDate(0, 0, 1)
-	yesterdayStr := yesterdayStart.Format("2006-01-02")
-	todayStr := todayStart.Format("2006-01-02")
-	yesterdayItem := DailyTrendItem{Label: "Yesterday", Date: yesterdayStr}
-	todayItem := DailyTrendItem{Label: "Today", Date: todayStr}
+	dailyList := make([]DailyTrendItem, dailyGrowthDays)
+	dailyIndexByDate := make(map[string]int, dailyGrowthDays)
+	for i := 0; i < dailyGrowthDays; i++ {
+		offset := i - dailyGrowthPreviousDays
+		dayTime := todayStart.AddDate(0, 0, offset)
+		dateStr := dayTime.Format("2006-01-02")
+		dailyList[i] = DailyTrendItem{
+			Label: dayTime.Weekday().String(),
+			Date:  dateStr,
+		}
+		dailyIndexByDate[dateStr] = i
+	}
 
 	ensureWeekByBounds := func(ws, we string) *WeeklyTrendItem {
 		w, ok := weeklyMap[ws]
@@ -1153,20 +1164,13 @@ func summarizeIndexedRecordsAt(records []indexedCensusRecord, activeProfiles []C
 			} else if rec.Action == "sysinstall" {
 				w.Sysinstalls++
 			}
-			switch ir.dayUTC {
-			case yesterdayStr:
-				yesterdayItem.Events++
+			if idx, ok := dailyIndexByDate[ir.dayUTC]; ok {
+				d := &dailyList[idx]
+				d.Events++
 				if rec.Action == "remaster" {
-					yesterdayItem.Remasters++
+					d.Remasters++
 				} else if rec.Action == "sysinstall" {
-					yesterdayItem.Sysinstalls++
-				}
-			case todayStr:
-				todayItem.Events++
-				if rec.Action == "remaster" {
-					todayItem.Remasters++
-				} else if rec.Action == "sysinstall" {
-					todayItem.Sysinstalls++
+					d.Sysinstalls++
 				}
 			}
 			if ir.uuid != "" {
@@ -1375,10 +1379,10 @@ func summarizeIndexedRecordsAt(records []indexedCensusRecord, activeProfiles []C
 		w := ensureWeekByBounds(ws, we)
 		w.NewMachines++
 
-		if !ts.Before(todayStart) && ts.Before(tomorrowStart) {
-			todayItem.NewMachines++
-		} else if !ts.Before(yesterdayStart) && ts.Before(todayStart) {
-			yesterdayItem.NewMachines++
+		if !ts.Before(dailyWindowStart) && ts.Before(tomorrowStart) {
+			if idx, ok := dailyIndexByDate[ts.Format("2006-01-02")]; ok {
+				dailyList[idx].NewMachines++
+			}
 		}
 	}
 	if len(weeklyMap) > 0 {
@@ -1390,7 +1394,7 @@ func summarizeIndexedRecordsAt(records []indexedCensusRecord, activeProfiles []C
 			return weeklyList[i].WeekStart < weeklyList[j].WeekStart
 		})
 		summary.WeeklyGrowth = weeklyList
-		summary.DailyGrowth = []DailyTrendItem{yesterdayItem, todayItem}
+		summary.DailyGrowth = dailyList
 	}
 
 	// Top remasters by downstream sysinstalls (parent_id)

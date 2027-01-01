@@ -653,6 +653,7 @@ type HTMLSummaryView struct {
 	WeeklyGrowth      []HTMLWeeklyTrendItem
 	WeeklyGrowthSVG   template.HTML
 	DailyGrowth       []HTMLDailyTrendItem
+	DailyGrowthSVG    template.HTML
 	TopRemasters      []HTMLTopRemasterItem
 	RecentEvents      []HTMLRecentEventItem
 	RecentSysinstalls []HTMLRecentEventItem
@@ -1152,6 +1153,13 @@ func formatShortWeekRange(ws, we string, includeYear bool) string {
 	return fmt.Sprintf("%d %s–%d %s%s", tStart.Day(), tStart.Format("Jan"), tEnd.Day(), tEnd.Format("Jan"), yearSuffix)
 }
 
+func formatDayWeekdayLabel(dateStr, fallbackLabel string) string {
+	if t, err := time.Parse("2006-01-02", dateStr); err == nil {
+		return t.Weekday().String()
+	}
+	return fallbackLabel
+}
+
 func renderWeeklyGrowthSVG(weeks []WeeklyTrendItem, todayUTC string) template.HTML {
 	n := len(weeks)
 	if n == 0 {
@@ -1373,6 +1381,238 @@ func renderWeeklyGrowthSVG(weeks []WeeklyTrendItem, todayUTC string) template.HT
 	return template.HTML(b.String())
 }
 
+func renderDailyGrowthSVG(days []DailyTrendItem, todayUTC string) template.HTML {
+	n := len(days)
+	if n == 0 {
+		return ""
+	}
+
+	maxVal := 0
+	for _, d := range days {
+		if d.Events > maxVal {
+			maxVal = d.Events
+		}
+		if sum := d.Remasters + d.Sysinstalls; sum > maxVal {
+			maxVal = sum
+		}
+		if d.NewMachines > maxVal {
+			maxVal = d.NewMachines
+		}
+	}
+	axisMax, step := niceWeeklyAxisScale(maxVal)
+
+	const (
+		svgW       = 1060.0
+		svgH       = 446.0
+		plotLeft   = 68.0
+		plotRight  = 1036.0
+		plotTop    = 48.0
+		plotBottom = 364.0
+		plotW      = plotRight - plotLeft
+		plotH      = plotBottom - plotTop
+	)
+
+	yFor := func(v int) float64 {
+		if v <= 0 {
+			return plotBottom
+		}
+		if v >= axisMax {
+			return plotTop
+		}
+		return plotBottom - (float64(v)/float64(axisMax))*plotH
+	}
+
+	slotW := plotW / float64(n)
+	barW := slotW * 0.58
+	if barW > 76 {
+		barW = 76
+	}
+	if barW < 6 {
+		barW = 6
+	}
+	labelStride := 1
+	if n > 24 {
+		labelStride = (n + 17) / 18
+	}
+
+	dayDisplayTitle := func(d DailyTrendItem) string {
+		weekday := formatDayWeekdayLabel(d.Date, d.Label)
+		if weekday != "" && d.Date != "" {
+			return fmt.Sprintf("%s (%s)", weekday, d.Date)
+		}
+		if d.Date != "" {
+			return d.Date
+		}
+		return weekday
+	}
+
+	var b strings.Builder
+	b.Grow(4096 + n*512)
+	fmt.Fprintf(&b, `<svg xmlns="http://www.w3.org/2000/svg" class="daily-chart-svg" viewBox="0 0 %.0f %.0f" role="img" aria-label="Daily chart">`, svgW, svgH)
+
+	// Top legend strip (never overlaps tall bars)
+	fmt.Fprintf(&b, `<g class="chart-legend" transform="translate(%.1f, 6)">`, plotLeft)
+	b.WriteString(`<rect x="0" y="0" width="388" height="28" rx="6" fill="rgba(15, 23, 42, 0.72)" stroke="#334155" stroke-width="1"/>`)
+	b.WriteString(`<line x1="12" y1="14" x2="36" y2="14" stroke="#f97316" stroke-width="2.8" stroke-linecap="round"/>`)
+	b.WriteString(`<circle cx="24" cy="14" r="4.5" fill="#f97316" stroke="#0f172a" stroke-width="1.2"/>`)
+	b.WriteString(`<text x="44" y="18" fill="#e2e8f0" font-size="12.5" font-weight="500">New Machines</text>`)
+	b.WriteString(`<rect x="150" y="8.5" width="20" height="11" rx="2.5" fill="#1f82a8"/>`)
+	b.WriteString(`<text x="177" y="18" fill="#e2e8f0" font-size="12.5" font-weight="500">Remasters</text>`)
+	b.WriteString(`<rect x="262" y="8.5" width="20" height="11" rx="2.5" fill="#52b8d8"/>`)
+	b.WriteString(`<text x="289" y="18" fill="#e2e8f0" font-size="12.5" font-weight="500">Sysinstalls</text>`)
+	b.WriteString(`</g>`)
+
+	// Vertical gridlines per day
+	for i := 0; i < n; i++ {
+		cx := plotLeft + (float64(i)+0.5)*slotW
+		fmt.Fprintf(&b, `<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="rgba(148, 163, 184, 0.12)" stroke-width="1"/>`,
+			cx, plotTop, cx, plotBottom)
+	}
+
+	// Horizontal gridlines and Y-axis ticks
+	for tick := 0; tick <= axisMax; tick += step {
+		y := yFor(tick)
+		fmt.Fprintf(&b, `<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="rgba(148, 163, 184, 0.18)" stroke-width="1"/>`,
+			plotLeft, y, plotRight, y)
+		fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" text-anchor="end" fill="#cbd5e1" font-size="12.5">%d</text>`,
+			plotLeft-10, y+4.5, tick)
+	}
+
+	// Y-axis rotated title
+	fmt.Fprintf(&b, `<text x="16" y="%.1f" text-anchor="middle" fill="#94a3b8" font-size="12.5" transform="rotate(-90 16 %.1f)">Events / Machines</text>`,
+		(plotTop+plotBottom)/2, (plotTop+plotBottom)/2)
+
+	// Axes spines
+	fmt.Fprintf(&b, `<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="#475569" stroke-width="1.2"/>`,
+		plotLeft, plotTop, plotLeft, plotBottom)
+
+	// Stacked bars (Remasters bottom, Sysinstalls top) + total Events above bar
+	barTopYs := make([]float64, n)
+	var partialDayLabel string
+	for i, d := range days {
+		cx := plotLeft + (float64(i)+0.5)*slotW
+		bx := cx - barW/2
+
+		remY := yFor(d.Remasters)
+		remH := plotBottom - remY
+		sysTopVal := d.Remasters + d.Sysinstalls
+		sysY := yFor(sysTopVal)
+		sysH := remY - sysY
+		topVal := sysTopVal
+		if d.Events > topVal {
+			topVal = d.Events
+		}
+		topY := yFor(topVal)
+		barTopYs[i] = topY
+
+		tooltip := fmt.Sprintf("%s — Events: %d (Remasters: %d, Sysinstalls: %d, New Machines: %d)",
+			dayDisplayTitle(d), d.Events, d.Remasters, d.Sysinstalls, d.NewMachines)
+		fmt.Fprintf(&b, `<g class="day-bar"><title>%s</title>`, template.HTMLEscapeString(tooltip))
+
+		if remH > 0 {
+			fmt.Fprintf(&b, `<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="#1f82a8"/>`,
+				bx, remY, barW, remH)
+		}
+		if sysH > 0 {
+			fmt.Fprintf(&b, `<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="#52b8d8"/>`,
+				bx, sysY, barW, sysH)
+		}
+		if remH > 1 && sysH > 1 {
+			fmt.Fprintf(&b, `<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="#1e293b" stroke-width="1.2"/>`,
+				bx, remY, bx+barW, remY)
+		}
+		if d.Events > sysTopVal {
+			otherH := sysY - topY
+			if otherH > 0 {
+				fmt.Fprintf(&b, `<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="#64748b"/>`,
+					bx, topY, barW, otherH)
+			}
+		}
+
+		if slotW >= 26 {
+			fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" text-anchor="middle" fill="#f8fafc" font-size="12.5" font-weight="700">%d</text>`,
+				cx, topY-8, d.Events)
+		}
+		b.WriteString(`</g>`)
+
+		// X-axis tick & weekday label
+		isPartial := (todayUTC != "" && d.Date == todayUTC) || (todayUTC == "" && i == n-1)
+		shortLbl := formatDayWeekdayLabel(d.Date, d.Label)
+		if shortLbl == "" {
+			shortLbl = d.Date
+		}
+		if isPartial {
+			partialDayLabel = shortLbl
+			shortLbl += "*"
+		}
+		fmt.Fprintf(&b, `<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="#475569" stroke-width="1"/>`,
+			cx, plotBottom, cx, plotBottom+5)
+		if i%labelStride == 0 || i == n-1 {
+			lx := cx + 6
+			ly := plotBottom + 17
+			fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" text-anchor="end" fill="#cbd5e1" font-size="12" transform="rotate(-22 %.1f %.1f)">%s</text>`,
+				lx, ly, lx, ly, template.HTMLEscapeString(shortLbl))
+		}
+	}
+
+	// Bottom X-axis spine
+	fmt.Fprintf(&b, `<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="#475569" stroke-width="1.2"/>`,
+		plotLeft, plotBottom, plotRight, plotBottom)
+
+	// Overlaid New Machines line
+	if n > 1 {
+		var pathBuf strings.Builder
+		for i, d := range days {
+			cx := plotLeft + (float64(i)+0.5)*slotW
+			cy := yFor(d.NewMachines)
+			if i == 0 {
+				fmt.Fprintf(&pathBuf, "M %.1f %.1f", cx, cy)
+			} else {
+				fmt.Fprintf(&pathBuf, " L %.1f %.1f", cx, cy)
+			}
+		}
+		fmt.Fprintf(&b, `<path d="%s" fill="none" stroke="#f97316" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`,
+			pathBuf.String())
+	}
+
+	// New Machines circle markers and pill value badges
+	for i, d := range days {
+		cx := plotLeft + (float64(i)+0.5)*slotW
+		cy := yFor(d.NewMachines)
+		tip := fmt.Sprintf("%s — New Machines: %d", dayDisplayTitle(d), d.NewMachines)
+		fmt.Fprintf(&b, `<g class="day-machines"><title>%s</title>`, template.HTMLEscapeString(tip))
+		fmt.Fprintf(&b, `<circle cx="%.1f" cy="%.1f" r="5.2" fill="#f97316" stroke="#0f172a" stroke-width="1.6"/>`, cx, cy)
+
+		if slotW >= 30 {
+			numStr := strconv.Itoa(d.NewMachines)
+			pillW := float64(len(numStr))*7.2 + 11.0
+			pillH := 17.0
+			badgeCY := cy + 19.0
+			if badgeCY+pillH/2 > plotBottom-3 {
+				badgeCY = cy - 19.0
+			}
+			// Guard against overlapping the Events total label above the bar
+			eventsBaseline := barTopYs[i] - 8.0
+			if math.Abs((badgeCY+4.0)-eventsBaseline) < 14.0 {
+				badgeCY = barTopYs[i] - 26.0
+			}
+			fmt.Fprintf(&b, `<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="4" fill="rgba(15, 23, 42, 0.90)" stroke="rgba(249, 115, 22, 0.65)" stroke-width="1"/>`,
+				cx-pillW/2, badgeCY-pillH/2, pillW, pillH)
+			fmt.Fprintf(&b, `<text x="%.1f" y="%.1f" text-anchor="middle" fill="#fb923c" font-size="11" font-weight="700">%s</text>`,
+				cx, badgeCY+3.8, numStr)
+		}
+		b.WriteString(`</g>`)
+	}
+
+	if partialDayLabel != "" {
+		fmt.Fprintf(&b, `<text x="%.1f" y="438" text-anchor="end" fill="#94a3b8" font-size="11.5" font-style="italic">*%s in progress (UTC)</text>`,
+			plotRight, template.HTMLEscapeString(partialDayLabel))
+	}
+
+	b.WriteString(`</svg>`)
+	return template.HTML(b.String())
+}
+
 func renderHTMLSummary(s CensusSummary) string {
 	var curFilter CensusFilter
 	if s.Filters != nil {
@@ -1523,13 +1763,14 @@ func renderHTMLSummary(s CensusSummary) string {
 	}
 
 	todayUTC := ""
-	if len(s.DailyGrowth) >= 2 && s.DailyGrowth[1].Date != "" {
-		todayUTC = s.DailyGrowth[1].Date
+	if len(s.DailyGrowth) > 0 && s.DailyGrowth[len(s.DailyGrowth)-1].Date != "" {
+		todayUTC = s.DailyGrowth[len(s.DailyGrowth)-1].Date
 	} else {
 		todayUTC = time.Now().UTC().Format("2006-01-02")
 	}
 	worldMapSVG := renderWorldMapSVG(s.ByCountry, s.TotalEvents, curFilter)
 	weeklySVG := renderWeeklyGrowthSVG(s.WeeklyGrowth, todayUTC)
+	dailySVG := renderDailyGrowthSVG(s.DailyGrowth, todayUTC)
 	weeklyItems := make([]HTMLWeeklyTrendItem, 0, len(s.WeeklyGrowth))
 	for _, w := range s.WeeklyGrowth {
 		weeklyItems = append(weeklyItems, HTMLWeeklyTrendItem{
@@ -1681,6 +1922,7 @@ func renderHTMLSummary(s CensusSummary) string {
 		WeeklyGrowth:      weeklyItems,
 		WeeklyGrowthSVG:   weeklySVG,
 		DailyGrowth:       dailyItems,
+		DailyGrowthSVG:    dailySVG,
 		TopRemasters:      topRemasterItems,
 		RecentEvents:      recentItems,
 		RecentSysinstalls: recentSysinstalls,

@@ -716,13 +716,15 @@ a.arch-card.arch-theme-other:hover,
   stroke-width: 1.1px;
 }
 
-.weekly-chart-wrap {
+.weekly-chart-wrap,
+.daily-chart-wrap {
   width: 100%;
   overflow-x: auto;
   padding-top: 0.25rem;
 }
 
-.weekly-chart-svg {
+.weekly-chart-svg,
+.daily-chart-svg {
   display: block;
   width: 100%;
   min-width: 560px;
@@ -731,11 +733,13 @@ a.arch-card.arch-theme-other:hover,
   font-variant-numeric: tabular-nums;
 }
 
-.weekly-chart-svg .week-bar:hover rect {
+.weekly-chart-svg .week-bar:hover rect,
+.daily-chart-svg .day-bar:hover rect {
   filter: brightness(1.12);
 }
 
-.weekly-chart-svg .week-machines:hover circle {
+.weekly-chart-svg .week-machines:hover circle,
+.daily-chart-svg .day-machines:hover circle {
   r: 6.5px;
 }
 
