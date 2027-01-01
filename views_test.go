@@ -1109,3 +1109,78 @@ func TestArchHorizontalPanelBeforeWorldMap(t *testing.T) {
 		}
 	}
 }
+
+func TestArchAlphabeticalOrderWithExtraArchitectures(t *testing.T) {
+	sum := CensusSummary{
+		TotalEvents:    1000,
+		UniqueMachines: 600,
+		ByCountry:      map[string]int{"IT": 1000},
+		ByArch: map[string]int{
+			"riscv64": 2,
+			"ppc64le": 10,
+			"amd64":   960,
+			"i386":    3,
+			"arm64":   25,
+		},
+	}
+
+	htmlOut := renderHTMLSummary(sum)
+	archIdx := strings.Index(htmlOut, `id="arch"`)
+	mapIdx := strings.Index(htmlOut, `id="world-map"`)
+	if archIdx == -1 || mapIdx == -1 || archIdx >= mapIdx {
+		t.Fatalf("missing or misordered #arch (%d) / #world-map (%d)", archIdx, mapIdx)
+	}
+	archPanel := htmlOut[archIdx:mapIdx]
+
+	wantOrder := []string{"amd64", "arm64", "i386", "ppc64le", "riscv64"}
+
+	// Check card order in #arch table
+	prevCardIdx := -1
+	for _, arch := range wantOrder {
+		needle := `class="arch-name">` + arch + `</span>`
+		idx := strings.Index(archPanel, needle)
+		if idx == -1 {
+			t.Fatalf("expected arch card %q in #arch panel, got:\n%s", arch, archPanel)
+		}
+		if idx <= prevCardIdx {
+			t.Errorf("expected alphabetical card order %v, %q appeared at %d (prev %d) in:\n%s", wantOrder, arch, idx, prevCardIdx, archPanel)
+		}
+		prevCardIdx = idx
+	}
+
+	// Check ratio bar segment order in #arch header
+	prevSegIdx := -1
+	for _, arch := range wantOrder {
+		needle := `title="` + arch + `:`
+		idx := strings.Index(archPanel, needle)
+		if idx == -1 {
+			t.Fatalf("expected arch ratio segment for %q in #arch panel, got:\n%s", arch, archPanel)
+		}
+		if idx <= prevSegIdx {
+			t.Errorf("expected alphabetical ratio segment order %v, %q appeared at %d (prev %d)", wantOrder, arch, idx, prevSegIdx)
+		}
+		prevSegIdx = idx
+	}
+
+	// Check plain-text / Markdown horizontal table column order
+	txtOut := renderTextSummary(sum)
+	archSecIdx := strings.Index(txtOut, "### Arch")
+	if archSecIdx == -1 {
+		t.Fatalf("missing ### Arch section in text summary:\n%s", txtOut)
+	}
+	txtArchSection := txtOut[archSecIdx:]
+	if endIdx := strings.Index(txtArchSection[8:], "### "); endIdx != -1 {
+		txtArchSection = txtArchSection[:8+endIdx]
+	}
+	prevTxtIdx := -1
+	for _, arch := range wantOrder {
+		idx := strings.Index(txtArchSection, arch)
+		if idx == -1 {
+			t.Fatalf("expected %q in ### Arch text table, got:\n%s", arch, txtArchSection)
+		}
+		if idx <= prevTxtIdx {
+			t.Errorf("expected alphabetical order %v in ### Arch text table, got:\n%s", wantOrder, txtArchSection)
+		}
+		prevTxtIdx = idx
+	}
+}

@@ -874,12 +874,17 @@ func buildArchItems(byArch map[string]int, total int, curFilter CensusFilter) []
 	for _, p := range primary {
 		items = append(items, makeItem(p.key, p.isaLabel, p.tier, normCounts[p.key]))
 	}
-	if len(extraMap) > 0 {
-		extraRows := sortedRows(extraMap, total)
-		for _, r := range extraRows {
-			items = append(items, makeItem(r.Key, "", "other", r.Count))
-		}
+	for key, cnt := range extraMap {
+		items = append(items, makeItem(key, "", "other", cnt))
 	}
+	sort.Slice(items, func(i, j int) bool {
+		ki := strings.ToLower(items[i].Key)
+		kj := strings.ToLower(items[j].Key)
+		if ki != kj {
+			return ki < kj
+		}
+		return items[i].Key < items[j].Key
+	})
 	return items
 }
 
